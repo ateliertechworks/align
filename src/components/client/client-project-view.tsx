@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { approveAction } from '@/app/actions/review';
 import { PhotoMarker } from '@/components/review/photo-marker';
 import { WebsitePreview, type PreviewHandle } from '@/components/review/website-preview';
@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { useAction, useToast } from '@/components/ui/toast';
 import { useDevice } from '@/hooks/use-device';
 import { BRIEF_LABEL, TBC } from '@/lib/config';
+import { pageName } from '@/lib/url/page-path';
 import { cx, formatDate } from '@/lib/utils';
 import type { ClientProject } from '@/services/review';
 import { BRIEF_KEYS, type DeviceMode, type FeedbackView } from '@/types';
@@ -21,7 +22,7 @@ export function ClientProjectView({ project: p }: { project: ClientProject }) {
   const preview = useRef<PreviewHandle>(null);
   const toast = useToast();
   const { device, setDevice } = useDevice();
-  const m = useMarking(p.projectId, preview);
+  const m = useMarking(p.projectId, preview, p.deployment?.revision);
   const site = p.deployment, home = site ? (site.pages[0]?.path ?? '/') : '/';
   const [path, setPath] = useState(home);
   const open = p.status !== 'COMPLETED', marking = m.step.at !== 'off';
@@ -69,8 +70,9 @@ export function ClientProjectView({ project: p }: { project: ClientProject }) {
         <div className="row min-w-0"><Link className="btn g s" href="/client/projects">← Your projects</Link><div className="min-w-0"><h1>{p.title}</h1><div className="text-mut">Developer: {p.developerName}</div></div></div>
         <StatusBadge status={p.status} />
       </div>
-      {p.approval && <div className="card tint bg-t-mint"><b>Project completed</b><p className="text-[13px]">Approved by {p.approval.by} on {formatDate(p.approval.at)}.</p></div>}
-      <details className="card tint bg-t-blue">
+      {p.approval && <div className="card"><b>Project completed</b><p className="text-[13px]">Approved by {p.approval.by} on {formatDate(p.approval.at)}.</p></div>}
+      {p.isPrototype && open && <p className="hint">This is a sample prototype made from your brief. Anything marked “To be confirmed” is still open.</p>}
+      <details className="card">
         <summary><b>Project brief</b></summary>
         <div className="two">
           {BRIEF_KEYS.filter((k) => k !== 'unresolved').map((k) => (
@@ -85,11 +87,11 @@ export function ClientProjectView({ project: p }: { project: ClientProject }) {
             footer={open && <MarkBar marking={marking} ready={s.at === 'marking'} hasMark={!!m.rect} shape={m.shape} onStart={() => start()} onShape={m.setShape} onRetake={() => start(true)} onCancel={m.cancel} onDone={done} />} />
         ) : <div className="pane"><Empty title="No website connected">Your developer has not added the website yet.</Empty></div>}
         <div className="stack">
-          <section id="request" className="card tint bg-t-lav scroll-mt-4">
+          <section id="request" className="card scroll-mt-4">
             <h2 className="mb-1.5">Request a change</h2>
             {open ? <RequestChangeBox projectId={p.projectId} picture={m.picture} onClear={m.clear} onMark={() => start()} /> : <p className="text-mut">This project is completed.</p>}
           </section>
-          <section className="card tint bg-t-peach fill">
+          <section className="card fill">
             <h2 className="mb-2">Your feedback</h2>
             {p.feedback.length ? <div className="stack gap-2">{p.feedback.map((f) => <Item key={f.id} f={f} />)}</div> : <Empty title="No feedback yet" />}
           </section>
@@ -106,7 +108,7 @@ function Item({ f }: { f: FeedbackView }) {
   return (
     <div className="item" data-testid="feedback">
       <div className="row sp"><b>#{f.number} {f.mark ? 'Marked change' : 'General comment'}</b><FeedbackBadge status={f.status} /></div>
-      <div className="sm text-mut break-words">{formatDate(f.createdAt)}{f.mark?.pagePath && ` · Page: ${f.mark.pagePath}`}</div>
+      <div className="sm text-mut break-words">{formatDate(f.createdAt)}{f.mark?.pagePath && ` · Page: ${pageName(f.mark.pagePath)}`}</div>
       {/* eslint-disable-next-line @next/next/no-img-element -- private, authorised image */}
       {f.imageId && <button className="my-1.5 block w-full cursor-zoom-in" aria-label={`Enlarge ${alt}`} onClick={() => setBig(true)}><img className="shot" src={imageSrc(f.imageId)} alt={alt} loading="lazy" /></button>}
       <p className="whitespace-pre-wrap">{f.text}</p>
@@ -116,18 +118,24 @@ function Item({ f }: { f: FeedbackView }) {
   );
 }
 
+const COLOURS = ['#e5aa35', '#2b4d70', '#f8d580', '#ff8d6b', '#22384f'];
+const Confetti = () => (
+  <div className="confetti" aria-hidden>{Array.from({ length: 70 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, background: COLOURS[i % 5], animationDelay: `${(i % 14) * 45}ms`, '--x': `${((i * 53) % 160) - 80}px`, '--r': `${(i * 97) % 900}deg` } as CSSProperties} />)}</div>
+);
+
 function ApprovalBox({ project: p }: { project: ClientProject }) {
   const { run, busy } = useAction();
-  const [ask, setAsk] = useState(false);
+  const [ask, setAsk] = useState(false), [party, setParty] = useState(false);
   const ready = p.status === 'READY_FOR_APPROVAL';
   return (
-    <section className="card tint bg-t-mint">
+    <section className="card">
+      {party && <Confetti />}
       <h2>Final approval</h2>
       <p className="sm text-mut mb-2">{ready ? 'Check the updated website and your feedback, then confirm.' : p.approval ? 'Approved.' : 'Your developer will mark the project ready when changes are done.'}</p>
       <button className="btn" disabled={!ready || busy} onClick={() => setAsk(true)}>Confirm project</button>
       {ask && (
         <ConfirmDialog title="Confirm this project?" confirm="Yes, approve" busy={busy} onClose={() => setAsk(false)}
-          onConfirm={async () => { await run(() => approveAction(p.projectId)); setAsk(false); }}>
+          onConfirm={async () => { const r = await run(() => approveAction(p.projectId)); setAsk(false); setParty(r.ok); }}>
           This marks the project as approved and completed. It records your name and today’s date.
         </ConfirmDialog>
       )}

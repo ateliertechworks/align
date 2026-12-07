@@ -5,11 +5,11 @@ import { loadPhoto, type Photo } from '@/lib/review/annotate';
 import type { DeviceMode } from '@/types';
 
 /** Page photos from the server, remembered while the screen is open so that marking starts at once. */
-export function usePhotos(projectId: string) {
+export function usePhotos(projectId: string, revision = 0) {
   const [cache] = useState(() => ({ photos: new Map<string, Promise<Photo>>(), urls: [] as string[] }));
   useEffect(() => () => cache.urls.forEach((u) => URL.revokeObjectURL(u)), [cache]);
   return useCallback((path: string, device: DeviceMode, fresh = false): Promise<Photo> => {
-    const key = `${device} ${path}`;
+    const key = `${revision} ${device} ${path}`;
     const known = cache.photos.get(key);
     if (known && !fresh) return known;
     const photo = (async () => {
@@ -22,5 +22,5 @@ export function usePhotos(projectId: string) {
     cache.photos.set(key, photo);
     photo.catch(() => cache.photos.delete(key));
     return photo;
-  }, [cache, projectId]);
+  }, [cache, projectId, revision]);
 }

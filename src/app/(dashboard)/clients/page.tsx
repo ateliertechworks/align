@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { Empty } from '@/components/ui/basics';
+import { Banner } from '@/components/ui/banner';
+import { Avatar, Empty } from '@/components/ui/basics';
 import { pageUser } from '@/lib/auth/session';
 import { formatDate } from '@/lib/utils';
 import { listClients } from '@/services/projects';
@@ -10,8 +11,8 @@ export default async function ClientsPage() {
   const list = await listClients(await pageUser('DEVELOPER'));
   return (
     <>
-      <h1>Clients</h1>
-      <section className="card tint bg-t-sky fill">
+      <Banner title="Clients"><p className="text-mut">Everyone you work with.</p></Banner>
+      <section className="card fill">
         {list.length ? (
           <div className="overflow-x-auto">
             <table className="tbl">
@@ -19,9 +20,9 @@ export default async function ClientsPage() {
               <tbody>
                 {list.map((c) => (
                   <tr key={c.email}>
-                    <td><b>{c.name}</b></td><td data-l="Email">{c.email}</td><td data-l="Projects">{c.total}</td>
-                    <td data-l="Active / completed">{c.total - c.completed} / {c.completed}</td><td data-l="Last activity">{formatDate(c.lastActivity)}</td>
-                    <td className="act"><div className="row justify-end"><Link className="btn s" href={`/projects?client=${encodeURIComponent(c.email)}`}>View projects</Link></div></td>
+                    <td><div className="row flex-nowrap"><Avatar name={c.name} /><b>{c.name}</b></div></td><td data-l="Email">{c.email}</td><td data-l="Projects">{c.total}</td>
+                    <td data-l="Active / completed">{c.active} / {c.completed}</td><td data-l="Last activity">{formatDate(c.lastActivity)}</td>
+                    <td className="act"><div className="row justify-end"><Link className="btn s" href={`/projects?client=${encodeURIComponent(c.email)}${c.allArchived ? '&status=ARCHIVED' : ''}`}>View projects</Link></div></td>
                   </tr>
                 ))}
               </tbody>

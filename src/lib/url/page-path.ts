@@ -14,6 +14,12 @@ export function pageUrl(siteUrl: string, path: string): string | null {
   }
 }
 
+/** What people read. The address of a prototype page is a long token, so only its name is shown. */
+export function pageName(path: string) {
+  const id = path.match(/^\/p\/[\w-]{43}\/([a-z]+)/)?.[1];
+  return id ? id[0]!.toUpperCase() + id.slice(1) : path;
+}
+
 /** Ignores a trailing slash and plain #anchors (but not #/hash-router paths). */
 export function samePage(a: string, b: string) {
   const norm = (p: string) => {

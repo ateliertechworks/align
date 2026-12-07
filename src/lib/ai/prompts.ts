@@ -12,12 +12,12 @@ Classify what the request says:
 - unclear: stated, but vague or open to several readings (e.g. "modern", "fast").
 - missing: important project information that is not in the request at all (budget, deadline, hosting, content and so on).
 Return exactly:
-{"confirmed":[{"requirement":"","evidence":"","category":"Pages|Features|Payments|Design|Content|Technical|General"}],
+{"confirmed":[{"requirement":"","evidence":"","category":"Pages|Features|Payments|Design|Content|Technical|Limits|General"}],
 "unclear":[{"requirement":"","evidence":"","explanation":"what needs clarifying","question":"question for the client"}],
 "missing":[{"item":"short name","whyItMatters":"","question":"question for the client"}],
 "questions":[{"question":"extra question not already listed above","priority":"high|medium|low"}],
 "brief":{"pages":[{"text":"","evidence":""}],"deliverables":[],"responsibilities":[],"constraints":[],"deadlines":[]}}
-All brief lists hold {"text","evidence"} objects. Leave a list empty when the request says nothing about it.`;
+All brief lists hold {"text","evidence"} objects. Something the client does not want ("no blog") has the category Limits and belongs in constraints. Leave a list empty when the request says nothing about it.`;
 
 export const REPLY_PROMPT = `You help a freelance developer update a project analysis after the client answered questions.
 Input: {"clientRequest": string, "answers": [{"question","answer"}], "openItems": [{"id","kind","text","question"}]}.

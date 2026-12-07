@@ -3,7 +3,7 @@ import { TextareaAuto } from '@/components/ui/textarea-auto';
 
 export function ClientReplyBox(p: { value: string; note: string; disabled: boolean; working: boolean; onChange: (v: string) => void; onApply: () => void }) {
   return (
-    <section className="card tint bg-t-sand">
+    <section className="card">
       <h2>Client’s reply</h2>
       <p className="sm text-mut mb-2">Paste the answered draft here, with the answers after each “Answer:”. Updating refills the missing details in the analysis, brief, checklist and questions.</p>
       <TextareaAuto rows={4} aria-label="Client’s reply" placeholder="Paste the client’s answered draft here" maxLength={20000} value={p.value} readOnly={p.disabled} onChange={(e) => p.onChange(e.target.value)} />

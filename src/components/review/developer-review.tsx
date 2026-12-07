@@ -5,6 +5,7 @@ import { imageSrc } from '@/components/shared/lightbox';
 import { Empty } from '@/components/ui/basics';
 import { useDevice } from '@/hooks/use-device';
 import { howFar } from '@/lib/review/geometry';
+import { pageName } from '@/lib/url/page-path';
 import { cx } from '@/lib/utils';
 import type { DeveloperReview } from '@/services/review';
 import type { FeedbackView } from '@/types';
@@ -39,7 +40,7 @@ export function DeveloperReviewBoard({ review: r, appOrigin, change }: { review:
             mark={mark} pulse={shown?.n} start={first?.mark}
             note={shown && mark && (
               <div className="hint row sp flex-nowrap">
-                <span><b>Change #{shown.f.number}</b>{mark.pagePath && <> on {mark.pagePath}{!script.detected && `, about ${howFar(mark)}% down the page`}</>}</span>
+                <span><b>Change #{shown.f.number}</b>{mark.pagePath && <> on {pageName(mark.pagePath)}{!script.detected && `, about ${howFar(mark)}% down the page`}</>}</span>
                 <div className="row flex-nowrap">
                   <div className="segs"><button className={cx('seg', !shown.photo && 'on')} aria-pressed={!shown.photo} onClick={() => toggle(false)}>Live</button><button className={cx('seg', shown.photo && 'on')} aria-pressed={shown.photo} onClick={() => toggle(true)}>Photo</button></div>
                   <button className="btn g s icon" aria-label="Close change" onClick={() => setShown(null)}><X size={15} aria-hidden /></button>
@@ -48,7 +49,7 @@ export function DeveloperReviewBoard({ review: r, appOrigin, change }: { review:
             )}
             // eslint-disable-next-line @next/next/no-img-element -- private, authorised image
             cover={shown?.photo && shown.f.imageId ? <div className="photo grid"><img className="m-auto max-h-full max-w-full" src={imageSrc(shown.f.imageId)} alt={`Change ${shown.f.number}`} /></div> : null} />
-        ) : <div className="pane"><Empty title="No website connected">Enter the deployed URL to preview it here.</Empty></div>}
+        ) : <div className="pane"><Empty title="Nothing to review yet">Create a prototype or enter a deployed address above.</Empty></div>}
         <div className="stack"><InviteCard review={r} /><FeedbackManager projectId={r.projectId} list={r.feedback} activeId={shown?.f.id} onShow={show} /></div>
       </div>
     </>

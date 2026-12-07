@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     const url = pageUrl(site, path);
     if (!url) return fail('Unknown page.', 400);
     await rateLimit(`photo:${user.id}`, 150, 3600);
-    const trusted = new URL(url).origin === origin && new URL(url).pathname.startsWith('/demo-site/');
+    const trusted = new URL(url).origin === origin && /^\/(demo-site|p)\//.test(new URL(url).pathname);
     let photo: Uint8Array;
     try {
       photo = await takePhoto(url, device, trusted);

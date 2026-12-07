@@ -1,4 +1,4 @@
-export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || 'Project Workspace';
+export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || 'Align';
 export const CATEGORIES = ['Website', 'Web app', 'E-commerce', 'Landing page', 'Other'] as const;
 export const REQUEST_MIN = 30;
 export const REQUEST_MAX = 8000;

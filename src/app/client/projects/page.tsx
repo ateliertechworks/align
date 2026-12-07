@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Banner } from '@/components/ui/banner';
 import { Empty, StatusBadge } from '@/components/ui/basics';
 import { pageUser } from '@/lib/auth/session';
 import { clientProjects } from '@/services/review';
@@ -9,8 +10,8 @@ export default async function ClientProjectsPage() {
   const list = await clientProjects(await pageUser('CLIENT'));
   return (
     <>
-      <div><h1>Your projects</h1><p className="text-mut">Projects you have been invited to review.</p></div>
-      <section className="card tint bg-t-sky fill gap-2">
+      <Banner title="Your projects"><p className="text-mut">Projects you have been invited to review.</p></Banner>
+      <section className="card fill gap-2">
         {list.length ? list.map((p) => (
           <div key={p.id} className="item row sp">
             <div className="min-w-0"><b>{p.title}</b><div className="sm text-mut">Developer: {p.developerName}</div></div>

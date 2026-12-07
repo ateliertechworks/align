@@ -64,7 +64,12 @@ export function WebsitePreview({ ref, projectId, site, device, onDevice, path, o
   const livePath = pos?.path, pathCb = useRef(onPath), [first] = useState({ path, start });
   useEffect(() => { pathCb.current = onPath; });
   useEffect(() => { if (livePath) pathCb.current(livePath); }, [livePath]);
-  useEffect(() => { if (first.start) goal.current = { mark: first.start, until: Date.now() + 8000 }; }, [first]);
+  useEffect(() => {
+    if (!first.start) return;
+    goal.current = { mark: first.start, until: Date.now() + 8000 };
+    // On small screens the site starts below the fold, where browsers pause it and it cannot report its position.
+    if (innerWidth <= 1000) pane.current?.scrollIntoView({ block: 'start' });
+  }, [first]);
   // Images may still shift the layout after the page arrives, so adjust once more shortly after.
   useEffect(() => {
     settle();
@@ -114,7 +119,7 @@ export function WebsitePreview({ ref, projectId, site, device, onDevice, path, o
           </div>
         ) : size && (
           <div className="screen" style={{ width: viewW * scale }}>
-            <iframe key={site.url} ref={frame} src={pageUrl(site.url, first.path) ?? site.url} title="Website preview" referrerPolicy="no-referrer" onLoad={loaded}
+            <iframe key={`${site.url} ${site.revision}`} ref={frame} src={pageUrl(site.url, first.path) ?? site.url} title="Website preview" referrerPolicy="no-referrer" onLoad={loaded}
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups" style={{ width: viewW, height: viewH, transform: `scale(${scale})` }} />
             <div className="ov" data-testid="overlay">
               {at && <div key={pulse} className={cx('mk pulse', at.shape === 'CIRCLE' && 'c')} data-testid="mark"
@@ -125,7 +130,7 @@ export function WebsitePreview({ ref, projectId, site, device, onDevice, path, o
         {cover && <div className="cover">{cover}</div>}
       </div>
       {footer && <div className="dock">{footer}</div>}
-      {!blocked && !cover && <p className="sm text-mut">Page blank? The site may block live preview. <button className="link" onClick={() => run(() => reportBlockedAction(projectId))}>Report as blocked</button></p>}
+      {!blocked && !cover && !site.revision && <p className="sm text-mut">Page blank? The site may block live preview. <button className="link" onClick={() => run(() => reportBlockedAction(projectId))}>Report as blocked</button></p>}
     </div>
   );
 }

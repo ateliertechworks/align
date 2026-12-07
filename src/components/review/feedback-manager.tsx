@@ -7,6 +7,7 @@ import { Empty } from '@/components/ui/basics';
 import { TextareaAuto } from '@/components/ui/textarea-auto';
 import { useAction } from '@/components/ui/toast';
 import { FEEDBACK_LABEL } from '@/lib/config';
+import { pageName } from '@/lib/url/page-path';
 import { cx, formatDate } from '@/lib/utils';
 import type { FeedbackView } from '@/types';
 
@@ -24,7 +25,7 @@ function FeedbackItem({ projectId, f, active, onShow }: ItemProps) {
         <div><select className="min-h-8! py-1!" aria-label={`Status of feedback ${f.number}`} value={f.status} disabled={busy}
           onChange={(e) => { const status = e.target.value; void run(() => updateFeedbackAction(projectId, f.id, { status })); }}>{options}</select></div>
       </div>
-      <div className="sm text-mut break-words">{formatDate(f.createdAt)}{f.mark && ` · Page: ${f.mark.pagePath ?? 'client’s own screenshot'}`}</div>
+      <div className="sm text-mut break-words">{formatDate(f.createdAt)}{f.mark && ` · Page: ${f.mark.pagePath ? pageName(f.mark.pagePath) : 'client’s own screenshot'}`}</div>
       {f.imageId && (
         <div className="relative my-1.5">
           <button className="shotlink" aria-label={`Go to change ${f.number} on the website`} onClick={() => onShow(f)}>
@@ -50,7 +51,7 @@ export function FeedbackManager({ list, activeId, ...p }: { projectId: string; l
   const [filter, setFilter] = useState('');
   const shown = list.filter((f) => !filter || f.status === filter);
   return (
-    <section className="card tint bg-t-peach fill">
+    <section className="card fill">
       <div className="row sp mb-2.5"><h2>Feedback</h2>
         <div><select className="min-h-8! py-1!" aria-label="Filter feedback" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">All</option>{options}</select></div>
       </div>

@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { sendFeedbackAction } from '@/app/actions/review';
 import { TextareaAuto } from '@/components/ui/textarea-auto';
 import { useAction } from '@/components/ui/toast';
+import { pageName } from '@/lib/url/page-path';
 import { uid } from '@/lib/utils';
 import type { Picture } from './use-marking';
 
@@ -24,7 +25,7 @@ export function RequestChangeBox({ projectId, picture, onClear, onMark }: { proj
     <form onSubmit={submit}>
       {picture ? (
         <figure>
-          <figcaption className="sm mb-1"><b>This is what the developer will see</b>{picture.mark.pagePath && <span className="text-mut"> · Page: {picture.mark.pagePath}</span>}</figcaption>
+          <figcaption className="sm mb-1"><b>This is what the developer will see</b>{picture.mark.pagePath && <span className="text-mut"> · Page: {pageName(picture.mark.pagePath)}</span>}</figcaption>
           {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
           <img className="shot" src={picture.url} alt="Photo of the page with your mark" />
           <div className="row mt-2"><button type="button" className="btn g s" onClick={onMark}>Mark again</button><button type="button" className="btn g s" onClick={onClear}>Remove</button></div>

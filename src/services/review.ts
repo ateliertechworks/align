@@ -12,7 +12,8 @@ import { assertEditable, getProject, imageKey, isLocked, linkProject, projectsOf
 
 /* ---- What the two review screens show ---- */
 
-const site = (p: Project, origin: string) => p.deployment && { ...p.deployment, url: new URL(p.deployment.url, origin).href };
+const isPrototype = (p: Project) => !!p.prototype && !!p.deployment?.url.startsWith(`/p/${p.prototype.token}/`);
+const site = (p: Project, origin: string) => p.deployment && { ...p.deployment, url: new URL(p.deployment.url, origin).href, revision: isPrototype(p) ? p.prototype!.revision : 0 };
 const feedbackOf = (p: Project): FeedbackView[] =>
   p.feedback.map((f, i) => ({ id: f.id, number: p.feedback.length - i, text: f.text, status: f.status, createdAt: f.createdAt, mark: f.mark, imageId: f.imageId, response: f.response }));
 
@@ -21,7 +22,8 @@ export async function developerReview(id: string, user: SessionUser, origin: str
   return {
     projectId: id, status: p.status, locked: isLocked(p), client: { name: p.clientName, email: p.clientEmail }, joined: p.members.length > 0,
     deployment: site(p, origin), inviteExpiresAt: p.invite && new Date(p.invite.expiresAt) > new Date() ? p.invite.expiresAt : null,
-    approval: p.approval, feedback: feedbackOf(p),
+    approval: p.approval, feedback: feedbackOf(p), analyzed: p.analyzed,
+    prototype: isPrototype(p) ? { style: p.prototype!.style, outdated: p.prototype!.briefVersion !== p.versions.brief } : null,
   };
 }
 export type DeveloperReview = Awaited<ReturnType<typeof developerReview>>;
@@ -29,7 +31,7 @@ export type DeveloperReview = Awaited<ReturnType<typeof developerReview>>;
 export async function clientProject(id: string, user: SessionUser, origin: string) {
   const p = await getProject(id, user, 'CLIENT');
   return {
-    projectId: id, title: p.title, status: p.status, developerName: p.developerName, deployment: site(p, origin),
+    projectId: id, title: p.title, status: p.status, developerName: p.developerName, deployment: site(p, origin), isPrototype: isPrototype(p),
     brief: p.brief, approval: p.approval, feedback: feedbackOf(p),
   };
 }
@@ -81,7 +83,7 @@ export async function createInvitation(id: string, user: SessionUser) {
   await getProject(id, user, 'DEVELOPER');
   await updateProjectDoc(id, user, (p) => {
     assertEditable(p);
-    if (!p.deployment) throw new AppError('Save a website URL first.');
+    if (!p.deployment) throw new AppError('Create a prototype or save a website URL first.');
     p.invite = { hash, expiresAt };
   });
   await store().set(inviteKey(hash), id, { ttl: INVITE_DAYS * 86400 });

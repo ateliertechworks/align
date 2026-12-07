@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { rateLimit } from '@/lib/rate-limit';
 import { store } from '@/lib/store';
 import * as analyzer from '@/services/analyzer';
-import { DEMO_PROJECT, ensureDemo, resetDemo } from '@/services/demo';
+import { DEMO_APPROVAL, DEMO_COUNT, DEMO_PROJECT, ensureDemo, resetDemo } from '@/services/demo';
 import * as projects from '@/services/projects';
 import { getProject, projectsOf, updateProjectDoc } from '@/services/repo';
 import * as review from '@/services/review';
@@ -182,10 +182,27 @@ describe('demo data', () => {
     await expect(resetDemo(dev)).rejects.toThrow('Only the demo developer');
     await projects.createProject(DEMO_DEVELOPER, input);
     await resetDemo(DEMO_DEVELOPER);
-    expect(await projectsOf(DEMO_DEVELOPER)).toHaveLength(1);
+    expect(await projectsOf(DEMO_DEVELOPER)).toHaveLength(DEMO_COUNT);
     expect(await projectsOf(dev)).toHaveLength(2);
     await expect(signUp({ name: 'x', email: DEMO_CLIENT.email, password: 'password1', role: 'CLIENT' })).rejects.toThrow('already exists');
     await expect(changePassword(DEMO_DEVELOPER, { current: DEMO_PASSWORD, next: 'password9' })).rejects.toThrow('demo account');
+  });
+  it('has a sample for every step, status and list', async () => {
+    await resetDemo(DEMO_DEVELOPER);
+    const d = await projects.dashboard(DEMO_DEVELOPER), all = await projectsOf(DEMO_DEVELOPER);
+    expect(d.path.filter((s) => s.count === 0)).toEqual([]);
+    for (const s of ['PLANNING', 'IN_REVIEW', 'READY_FOR_APPROVAL', 'COMPLETED', 'ARCHIVED']) expect(projects.filterProjects(all, { status: s }).length, s).toBeGreaterThan(0);
+    expect(new Set(all.map((p) => p.category)).size).toBe(5);
+    expect((await projectsOf(DEMO_CLIENT)).map((p) => p.status).sort()).toEqual(['COMPLETED', 'IN_REVIEW', 'READY_FOR_APPROVAL']);
+    // The bakery's reply is ready to be applied and settles everything.
+    const bakery = await analyzer.getAnalyzer(DEMO_PROJECT, DEMO_DEVELOPER);
+    expect((await analyzer.applyReply(DEMO_PROJECT, DEMO_DEVELOPER, bakery.replyText)).questions).toEqual([]);
+    // Photos belong to their project and can be opened by its client.
+    const marked = (await projectsOf(DEMO_CLIENT)).flatMap((p) => p.feedback.filter((f) => f.mark));
+    expect(marked).toHaveLength(3);
+    for (const f of marked) expect((await review.getImage(f.imageId!, DEMO_CLIENT)).data.length).toBeGreaterThan(5000);
+    await review.approveProject(DEMO_APPROVAL, DEMO_CLIENT);
+    await expect(review.approveProject(DEMO_APPROVAL, DEMO_CLIENT)).rejects.toThrow('not ready');
   });
   it('frees the old email address when it is changed', async () => {
     await expect(updateProfile(dev2, { name: 'Two', email: 'dev@test.dev' })).rejects.toThrow('already exists');

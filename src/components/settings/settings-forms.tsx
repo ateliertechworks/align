@@ -21,7 +21,7 @@ export function SettingsForms({ user }: { user: SessionUser }) {
 
   return (
     <div className="grid flex-1 gap-3.5 min-[1001px]:grid-cols-3">
-      <section className="card tint bg-t-blue">
+      <section className="card">
         <h2>Profile</h2>
         {user.isDemo && <p className="sm text-mut">The shared demo account cannot be edited.</p>}
         <form onSubmit={submit(updateProfileAction, false)}>
@@ -30,7 +30,7 @@ export function SettingsForms({ user }: { user: SessionUser }) {
           <button className="btn mt-3" disabled={busy || user.isDemo}>Save profile</button>
         </form>
       </section>
-      <section className="card tint bg-t-lav">
+      <section className="card">
         <h2>Change password</h2>
         {user.isDemo && <p className="sm text-mut">The shared demo account cannot be edited.</p>}
         <form onSubmit={submit(changePasswordAction, true)}>
@@ -39,7 +39,7 @@ export function SettingsForms({ user }: { user: SessionUser }) {
           <button className="btn mt-3" disabled={busy || user.isDemo}>Change password</button>
         </form>
       </section>
-      <section className="card tint bg-t-sand">
+      <section className="card">
         <h2 className="mb-2">Account</h2>
         <p className="mb-3">Signed in as {user.email}</p>
         <div className="row">

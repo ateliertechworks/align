@@ -18,7 +18,7 @@ export function InviteCard({ review: r }: { review: DeveloperReview }) {
   };
   const shown = link && r.inviteExpiresAt === link.expiresAt ? link.link : null;
   return (
-    <section className="card tint bg-t-mint">
+    <section className="card">
       <h2 className="mb-1">Client</h2>
       <p className="mb-2.5 text-[13px]">{r.client.name} · {r.client.email} {r.joined ? <Badge tone="ok">Joined</Badge> : <Badge tone="warn">Not joined</Badge>}</p>
       {!r.locked && (
@@ -28,7 +28,7 @@ export function InviteCard({ review: r }: { review: DeveloperReview }) {
           {r.status === 'READY_FOR_APPROVAL' && <button className="btn g" disabled={busy} onClick={() => run(() => reopenAction(r.projectId))}>Reopen review</button>}
         </div>
       )}
-      {!r.deployment && <p className="sm text-mut mt-1.5">Save a website URL first.</p>}
+      {!r.deployment && <p className="sm text-mut mt-1.5">Create a prototype or save a website URL first.</p>}
       {r.inviteExpiresAt && (
         <div className="mt-2.5">
           {shown ? (

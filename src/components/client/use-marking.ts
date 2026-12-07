@@ -13,8 +13,8 @@ type Step =
 export interface Picture { blob: Blob; url: string; mark: Mark }
 
 /** The steps of marking: take a photo of the page, mark it, keep the marked picture for the feedback form. */
-export function useMarking(projectId: string, preview: RefObject<PreviewHandle | null>) {
-  const take = usePhotos(projectId);
+export function useMarking(projectId: string, preview: RefObject<PreviewHandle | null>, revision = 0) {
+  const take = usePhotos(projectId, revision);
   const [step, setStep] = useState<Step>({ at: 'off' });
   const [shape, setShape] = useState<MarkShape>('CIRCLE');
   const [rect, setRect] = useState<Rect | null>(null);

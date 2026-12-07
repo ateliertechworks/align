@@ -7,6 +7,7 @@ import { MAX_IMAGE_BYTES } from '@/lib/config';
 import { AppError } from '@/lib/errors';
 import { rateLimit } from '@/lib/rate-limit';
 import { appOrigin } from '@/lib/url/origin';
+import { createPrototype } from '@/services/prototype';
 import * as review from '@/services/review';
 import type { SessionUser } from '@/types';
 
@@ -23,6 +24,7 @@ export const saveUrlAction = async (id: string, url: string) =>
     await rateLimit(`embed:${u.id}`, 60, 3600);
     await review.saveDeployment(id, u, String(url), await appOrigin());
   }, 'Website URL saved');
+export const prototypeAction = async (id: string, style: string) => run('DEVELOPER', (u) => createPrototype(id, u, style), 'Prototype ready');
 export const reportBlockedAction = async (id: string) => run(undefined, (u) => review.reportBlocked(id, u));
 export const recheckSiteAction = async (id: string) =>
   run(undefined, async (u) => {

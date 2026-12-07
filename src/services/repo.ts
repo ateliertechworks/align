@@ -1,4 +1,5 @@
 import { AppError, NotFoundError } from '@/lib/errors';
+import type { Prototype } from '@/lib/prototype/spec';
 import { store } from '@/lib/store';
 import type { AnalyzerState, EmbedStatus, FeedbackStatus, Mark, ProjectStatus, SessionUser, SitePage } from '@/types';
 
@@ -13,6 +14,8 @@ export interface Project extends Omit<AnalyzerState, 'projectId' | 'locked'> {
   status: ProjectStatus; archived: boolean; createdAt: string; updatedAt: string;
   answers: { question: string; answer: string }[];
   deployment: { url: string; embedStatus: EmbedStatus; scriptDetected: boolean; pages: SitePage[] } | null;
+  /** Missing on projects saved before prototypes existed. */
+  prototype?: Prototype | null;
   invite: { hash: string; expiresAt: string } | null;
   /** Ids of the clients who joined. */
   members: string[];
@@ -23,6 +26,7 @@ export interface Project extends Omit<AnalyzerState, 'projectId' | 'locked'> {
 const projectKey = (id: string) => `project:${id}`;
 const indexKey = (userId: string) => `projects:${userId}`;
 export const linkProject = (userId: string, id: string) => store().sadd(indexKey(userId), id);
+export const prototypeKey = (token: string) => `prototype:${token}`;
 export const imageKey = (id: string) => `image:${id}`;
 
 /** Every project access goes through this check. "Not yours" looks the same as "does not exist". */
@@ -77,5 +81,5 @@ export async function projectsOf(user: SessionUser): Promise<Project[]> {
 
 export async function deleteProject(p: Project) {
   await Promise.all([p.developerId, ...p.members].map((u) => store().srem(indexKey(u), p.id)));
-  await store().del(projectKey(p.id), ...p.feedback.flatMap((f) => (f.imageId ? [imageKey(f.imageId)] : [])));
+  await store().del(projectKey(p.id), ...(p.prototype ? [prototypeKey(p.prototype.token)] : []), ...p.feedback.flatMap((f) => (f.imageId ? [imageKey(f.imageId)] : [])));
 }

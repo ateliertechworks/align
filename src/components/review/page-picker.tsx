@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { isPagePath, samePage } from '@/lib/url/page-path';
+import { isPagePath, pageName, samePage } from '@/lib/url/page-path';
 import type { SitePage } from '@/types';
 
 const OTHER = '::other';
@@ -24,8 +24,8 @@ export function PagePicker({ pages, path, onPick }: { pages: SitePage[]; path: s
   return (
     <div className="grow min-w-[130px]">
       <select aria-label="Page" value={known?.path ?? path} onChange={(e) => (e.target.value === OTHER ? setTyping(true) : onPick(e.target.value))}>
-        {pages.map((p) => <option key={p.path} value={p.path}>{p.label === p.path ? p.path : `${p.label} (${p.path})`}</option>)}
-        {!known && <option value={path}>{path}</option>}
+        {pages.map((p) => <option key={p.path} value={p.path}>{p.label === p.path || pageName(p.path) !== p.path ? p.label : `${p.label} (${p.path})`}</option>)}
+        {!known && <option value={path}>{pageName(path)}</option>}
         <option value={OTHER}>Other page…</option>
       </select>
     </div>

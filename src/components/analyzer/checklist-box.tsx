@@ -1,5 +1,7 @@
 'use client';
 import { Plus, X } from 'lucide-react';
+import { CopyButton } from '@/components/shared/copy-button';
+import { checklistText } from '@/lib/analysis/export';
 import { TextareaAuto } from '@/components/ui/textarea-auto';
 import { cx, uid } from '@/lib/utils';
 import type { ChecklistItem } from '@/types';
@@ -11,7 +13,7 @@ export function ChecklistBox({ items, disabled, onChange, onSave }: {
   const done = items.filter((i) => i.done).length;
   const edit = (id: string, patch: Partial<ChecklistItem>, now?: boolean) => onChange((l) => l.map((i) => (i.id === id ? { ...i, ...patch } : i)), now);
   return (
-    <section className="card tint bg-t-mint">
+    <section className="card">
       <div className="row sp"><h2>Checklist</h2><span className="sm text-mut">{done}/{items.length}</span></div>
       <div className="bar my-2.5"><i style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} /></div>
       {items.length === 0 && <p className="sm text-mut">No items yet.</p>}
@@ -25,6 +27,7 @@ export function ChecklistBox({ items, disabled, onChange, onSave }: {
       ))}
       <div className="row mt-2">
         <button className="btn g s" disabled={disabled} onClick={() => onChange((l) => [...l, { id: uid(), title: '', done: false, auto: false }])}><Plus size={15} aria-hidden /> Add item</button>
+        <CopyButton text={() => checklistText(items)}>Copy</CopyButton>
         <button className="btn s" disabled={disabled} onClick={onSave}>Save</button>
       </div>
     </section>

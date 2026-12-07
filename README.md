@@ -1,6 +1,16 @@
-# Project Workspace
+# Align
 
-Developers turn a client's request into a clear brief (with AI). Clients then mark changes on a photo of the real website and approve the result.
+Paste an unclear client message. See what is confirmed, unclear and missing. Ask the right questions, agree on a brief, then review a clickable prototype together.
+
+1. **Instant check** (`/` and `/try`): highlights a message while you type. Runs in the browser, works offline, no account.
+2. **Workspace**: AI analysis where every confirmed item needs a quote from the request, prioritised questions, editable brief and checklist, Markdown export.
+3. **Sample prototype**: built from the brief only. Undecided details say "To be confirmed". Lives at an unguessable `/p/...` address and closes when the project is archived.
+4. **Review**: the client circles changes on a photo of the prototype or of the real website, and approves the result.
+
+The dashboard shows the next step of every project, a clarity score (share of settled points) and client changes per day, all from stored data. Ctrl K searches projects, clients and pages. A brief can be printed or saved as a PDF at `/brief/<project>`.
+
+It is an installable app (PWA). `public/sw.js` stores only the instant check and static files, never project data. The name comes from `NEXT_PUBLIC_APP_NAME` (default "Align").
+
 There is no local database: data lives in a free Upstash Redis that you connect inside Vercel.
 
 ## Deploy on Vercel (free plan)
@@ -26,7 +36,7 @@ Share the main address (from `--prod`), not a preview address: previews ask visi
 | `GEMINI_API_KEY` | For AI | Free. Without any AI key, or if the AI is down, basic rules are used and labelled. |
 | `GROQ_API_KEY` | No | Second free AI, used when Gemini is busy. |
 | `AUTH_SECRET` | No | Own key for login cookies. |
-| `DEMO_MODE` | No | `false` removes the public demo accounts. |
+| `DEMO_MODE` | No | `false` removes the public demo accounts. Their eleven sample projects are put back once a day; projects visitors add stay until someone resets the demo in Settings. |
 
 ## Run on your computer
 

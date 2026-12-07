@@ -35,11 +35,14 @@ export interface Requirement {
   sourceKind: RequirementKind | null;
   sourceText: string | null;
 }
-export interface Question { id: string; question: string; requirementId: string | null }
+export type Priority = 'high' | 'medium' | 'low';
+/** Priority is missing on questions the developer added by hand. */
+export interface Question { id: string; question: string; requirementId: string | null; priority?: Priority }
 export interface ChecklistItem { id: string; title: string; done: boolean; auto: boolean }
 
 export interface AnalyzerState {
   projectId: string;
+  title: string;
   clientName: string;
   locked: boolean;
   originalRequest: string;

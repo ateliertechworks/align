@@ -1,23 +1,30 @@
 import { analyzeReply, analyzeRequest } from '@/lib/ai/analyze';
 import type { Analysis } from '@/lib/ai/evidence';
 import { buildDraft } from '@/lib/analysis/draft';
+import { byPriority, priorityOf } from '@/lib/analysis/priority';
 import { applyAnswers, confirmedLines, overviewOf, parseReply, unresolvedLines } from '@/lib/analysis/reply';
 import { REQUEST_MAX, REQUEST_MIN } from '@/lib/config';
 import { AppError, NotFoundError, STALE } from '@/lib/errors';
 import { createId } from '@/lib/id';
 import { key, uniqueBy } from '@/lib/utils';
 import { briefSchema, checklistSchema, questionsSchema, requestSchema, version } from '@/lib/validation';
-import type { AnalyzerState, Requirement, SessionUser } from '@/types';
+import type { AnalyzerState, Question, Requirement, SessionUser } from '@/types';
 import { assertEditable, getProject, isLocked, updateProjectDoc, type Project } from './repo';
 
 function view(p: Project): AnalyzerState {
-  const { clientName, originalRequest, replyText, replyNote, analyzed, analyzedBy, requirements, questions, draftMessage, draftAuto, brief, checklist, versions } = p;
+  const { title, clientName, originalRequest, replyText, replyNote, analyzed, analyzedBy, requirements, questions, draftMessage, draftAuto, brief, checklist, versions } = p;
   return {
-    projectId: p.id, locked: isLocked(p), clientName, originalRequest, replyText, replyNote, analyzed, analyzedBy,
+    projectId: p.id, locked: isLocked(p), title, clientName, originalRequest, replyText, replyNote, analyzed, analyzedBy,
     requirements, questions, draftMessage, draftAuto, brief, checklist, versions,
   };
 }
 export const getAnalyzer = async (id: string, user: SessionUser) => view(await getProject(id, user, 'DEVELOPER'));
+
+/** The analyzer, plus what the client currently reviews. */
+export async function getWorkspace(id: string, user: SessionUser) {
+  const p = await getProject(id, user, 'DEVELOPER'), own = !!p.prototype && !!p.deployment?.url.startsWith(`/p/${p.prototype.token}/`);
+  return { state: view(p), site: p.deployment && { url: p.deployment.url, style: own ? p.prototype!.style : null, revision: p.prototype?.revision ?? 0 } };
+}
 
 /** Invalidates copies of the content that are open in other tabs. */
 const bump = (p: Project) => { p.versions = { brief: p.versions.brief + 1, questions: p.versions.questions + 1, checklist: p.versions.checklist + 1 }; };
@@ -31,10 +38,10 @@ export function setAnalysis(p: Project, a: Analysis, by: string) {
     ...a.missing.map((x) => ({ ...base, id: createId(), kind: 'MISSING' as const, text: x.text, explanation: x.explanation, suggestedQuestion: x.question })),
   ];
   p.requirements = reqs;
-  p.questions = uniqueBy([
-    ...reqs.flatMap((r) => (r.suggestedQuestion ? [{ id: createId(), question: r.suggestedQuestion, requirementId: r.id }] : [])),
-    ...a.extraQuestions.slice(0, 5).map((question) => ({ id: createId(), question, requirementId: null })),
-  ], (q) => key(q.question)).slice(0, 100);
+  p.questions = byPriority(uniqueBy<Question>([
+    ...reqs.flatMap((r) => (r.suggestedQuestion ? [{ id: createId(), question: r.suggestedQuestion, requirementId: r.id, priority: priorityOf(`${r.text} ${r.suggestedQuestion}`) }] : [])),
+    ...a.extraQuestions.slice(0, 5).map((question) => ({ id: createId(), question, requirementId: null, priority: priorityOf(question) })),
+  ], (q) => key(q.question))).slice(0, 100);
   const list = (s: string[]) => s.join('\n'), old = p.brief;
   p.brief = {
     overview: overviewOf(reqs), confirmed: list(confirmedLines(reqs)), pages: list(a.brief.pages), deadlines: list(a.brief.deadlines), unresolved: list(unresolvedLines(reqs)),
@@ -43,7 +50,7 @@ export function setAnalysis(p: Project, a: Analysis, by: string) {
     constraints: old.constraints || list(a.brief.constraints),
   };
   const kept = p.checklist.filter((d) => !d.auto || d.done), have = new Set(kept.map((d) => key(d.title)));
-  p.checklist = [...kept, ...confirmedLines(reqs).filter((t) => !have.has(key(t))).map((title) => ({ id: createId(), title, done: false, auto: true }))];
+  p.checklist = [...kept, ...confirmedLines(reqs.filter((r) => r.category !== 'Limits')).filter((t) => !have.has(key(t))).map((title) => ({ id: createId(), title, done: false, auto: true }))];
   Object.assign(p, { answers: [], analyzed: true, analyzedBy: by, draftAuto: true, draftMessage: buildDraft(p.clientName, p.questions), replyText: '', replyNote: '' });
   bump(p);
 }
@@ -122,8 +129,8 @@ export async function saveChecklist(id: string, user: SessionUser, input: unknow
 export async function saveQuestions(id: string, user: SessionUser, input: unknown, v: number) {
   const { items, draftMessage, draftAuto } = questionsSchema.parse(input);
   return saveSection(id, user, 'questions', v, (p) => {
-    const old = new Map(p.questions.map((q) => [q.id, q.requirementId]));
-    p.questions = uniqueBy(items, (i) => i.id).map((x) => ({ ...x, requirementId: old.get(x.id) ?? null }));
+    const old = new Map(p.questions.map((q) => [q.id, q]));
+    p.questions = uniqueBy(items, (i) => i.id).map((x) => ({ ...x, requirementId: old.get(x.id)?.requirementId ?? null, priority: old.get(x.id)?.priority }));
     Object.assign(p, { draftMessage, draftAuto });
   });
 }
