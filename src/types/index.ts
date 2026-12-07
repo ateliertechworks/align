@@ -1,0 +1,82 @@
+export type Role = 'DEVELOPER' | 'CLIENT';
+export type ProjectStatus = 'PLANNING' | 'IN_REVIEW' | 'READY_FOR_APPROVAL' | 'COMPLETED';
+export type FeedbackStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
+export type EmbedStatus = 'EMBEDDABLE' | 'BLOCKED' | 'UNKNOWN';
+export type RequirementKind = 'CONFIRMED' | 'UNCLEAR' | 'MISSING';
+export type DeviceMode = 'DESKTOP' | 'MOBILE';
+export type MarkShape = 'CIRCLE' | 'BOX';
+
+export type ActionResult<T = undefined> =
+  | { ok: true; data: T; message?: string }
+  | { ok: false; error: string; fieldErrors?: Record<string, string> };
+
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  isDemo: boolean;
+}
+
+export const BRIEF_KEYS = [
+  'overview', 'confirmed', 'pages', 'deliverables', 'responsibilities', 'constraints', 'deadlines', 'unresolved',
+] as const;
+export type BriefKey = (typeof BRIEF_KEYS)[number];
+export type Brief = Record<BriefKey, string>;
+
+export interface Requirement {
+  id: string;
+  kind: RequirementKind;
+  text: string;
+  evidence: string | null;
+  category: string | null;
+  explanation: string | null;
+  suggestedQuestion: string | null;
+  sourceKind: RequirementKind | null;
+  sourceText: string | null;
+}
+export interface Question { id: string; question: string; requirementId: string | null }
+export interface ChecklistItem { id: string; title: string; done: boolean; auto: boolean }
+
+export interface AnalyzerState {
+  projectId: string;
+  clientName: string;
+  locked: boolean;
+  originalRequest: string;
+  replyText: string;
+  replyNote: string;
+  analyzed: boolean;
+  /** Who produced the analysis: 'gemini', 'groq' or 'rules' (the basic fallback). */
+  analyzedBy: string;
+  requirements: Requirement[];
+  questions: Question[];
+  draftMessage: string;
+  draftAuto: boolean;
+  brief: Brief;
+  checklist: ChecklistItem[];
+  versions: { brief: number; questions: number; checklist: number };
+}
+
+/** A marked area in CSS pixels of the whole page (not of the screen), so it can be found again at any scroll position. */
+export interface Mark {
+  shape: MarkShape;
+  left: number; top: number; width: number; height: number;
+  device: DeviceMode;
+  viewW: number;
+  /** Full height of the page when the photo was taken. */
+  pageH: number;
+  /** null when the client marked a picture of their own. */
+  pagePath: string | null;
+}
+export interface SitePage { path: string; label: string }
+
+export interface FeedbackView {
+  id: string;
+  number: number;
+  text: string;
+  status: FeedbackStatus;
+  createdAt: string;
+  mark: Mark | null;
+  imageId: string | null;
+  response: string;
+}

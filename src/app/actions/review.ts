@@ -1,0 +1,59 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { action } from '@/lib/action';
+import { actionUser } from '@/lib/auth/session';
+import { MAX_IMAGE_BYTES } from '@/lib/config';
+import { AppError } from '@/lib/errors';
+import { rateLimit } from '@/lib/rate-limit';
+import { appOrigin } from '@/lib/url/origin';
+import * as review from '@/services/review';
+import type { SessionUser } from '@/types';
+
+async function run<T>(role: SessionUser['role'] | undefined, fn: (user: SessionUser) => Promise<T>, message?: string) {
+  return action(async () => {
+    const result = await fn(await actionUser(role));
+    revalidatePath('/', 'layout');
+    return result;
+  }, message);
+}
+
+export const saveUrlAction = async (id: string, url: string) =>
+  run('DEVELOPER', async (u) => {
+    await rateLimit(`embed:${u.id}`, 60, 3600);
+    await review.saveDeployment(id, u, String(url), await appOrigin());
+  }, 'Website URL saved');
+export const reportBlockedAction = async (id: string) => run(undefined, (u) => review.reportBlocked(id, u));
+export const recheckSiteAction = async (id: string) =>
+  run(undefined, async (u) => {
+    await rateLimit(`embed:${u.id}`, 60, 3600);
+    await review.recheckSite(id, u, await appOrigin());
+  });
+export const scriptDetectedAction = async (id: string) => action(async () => review.markScriptDetected(id, await actionUser()));
+export const inviteAction = async (id: string) =>
+  run('DEVELOPER', async (u) => {
+    const { token, expiresAt } = await review.createInvitation(id, u);
+    return { link: `${await appOrigin()}/invite/${token}`, expiresAt };
+  }, 'Invitation link created');
+export const revokeInviteAction = async (id: string) => run('DEVELOPER', (u) => review.revokeInvitation(id, u), 'Invitation link revoked');
+export const acceptInviteAction = async (token: string) =>
+  action(async () => redirect(`/client/projects/${await review.acceptInvitation(String(token), await actionUser())}`));
+export const markReadyAction = async (id: string) => run('DEVELOPER', (u) => review.markReady(id, u), 'Ready for client approval');
+export const reopenAction = async (id: string) => run('DEVELOPER', (u) => review.reopenReview(id, u), 'Review reopened');
+export const approveAction = async (id: string) => run('CLIENT', (u) => review.approveProject(id, u), 'Project approved');
+
+export const sendFeedbackAction = async (id: string, form: FormData) =>
+  run('CLIENT', async (u) => {
+    await rateLimit(`feedback:${u.id}`, 120, 3600);
+    let input: unknown;
+    try {
+      input = JSON.parse(String(form.get('data')));
+    } catch {
+      throw new AppError('Invalid request.');
+    }
+    const file = form.get('image');
+    if (file instanceof Blob && file.size > MAX_IMAGE_BYTES) throw new AppError('The picture is too large (max 1 MB).');
+    await review.submitFeedback(id, u, input, file instanceof Blob ? new Uint8Array(await file.arrayBuffer()) : null);
+  }, 'Feedback sent');
+export const updateFeedbackAction = async (projectId: string, id: string, input: { status?: string; response?: string }) =>
+  run('DEVELOPER', (u) => review.updateFeedback(projectId, id, u, input), input.response === undefined ? 'Status updated' : 'Response saved');

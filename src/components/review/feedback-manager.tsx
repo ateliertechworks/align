@@ -1,0 +1,61 @@
+'use client';
+import { MapPin, Maximize2 } from 'lucide-react';
+import { useState } from 'react';
+import { updateFeedbackAction } from '@/app/actions/review';
+import { imageSrc, Lightbox } from '@/components/shared/lightbox';
+import { Empty } from '@/components/ui/basics';
+import { TextareaAuto } from '@/components/ui/textarea-auto';
+import { useAction } from '@/components/ui/toast';
+import { FEEDBACK_LABEL } from '@/lib/config';
+import { cx, formatDate } from '@/lib/utils';
+import type { FeedbackView } from '@/types';
+
+const options = Object.entries(FEEDBACK_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>);
+interface ItemProps { projectId: string; f: FeedbackView; active: boolean; onShow: (f: FeedbackView) => void }
+
+function FeedbackItem({ projectId, f, active, onShow }: ItemProps) {
+  const { run, busy } = useAction();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [big, setBig] = useState(false);
+  const response = draft ?? f.response, alt = `Change ${f.number}: photo with the client’s mark`;
+  return (
+    <div className={cx('item', active && 'active')} data-testid="feedback">
+      <div className="row sp flex-nowrap"><b>#{f.number} {f.mark ? 'Marked change' : 'General comment'}</b>
+        <div><select className="min-h-8! py-1!" aria-label={`Status of feedback ${f.number}`} value={f.status} disabled={busy}
+          onChange={(e) => { const status = e.target.value; void run(() => updateFeedbackAction(projectId, f.id, { status })); }}>{options}</select></div>
+      </div>
+      <div className="sm text-mut break-words">{formatDate(f.createdAt)}{f.mark && ` · Page: ${f.mark.pagePath ?? 'client’s own screenshot'}`}</div>
+      {f.imageId && (
+        <div className="relative my-1.5">
+          <button className="shotlink" aria-label={`Go to change ${f.number} on the website`} onClick={() => onShow(f)}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- private, authorised image */}
+            <img className="shot" src={imageSrc(f.imageId)} alt={alt} loading="lazy" />
+            <span><MapPin size={14} aria-hidden /> Tap to go to this page</span>
+          </button>
+          <button className="btn g s icon absolute top-2 right-2 bg-white!" aria-label={`Enlarge ${alt}`} onClick={() => setBig(true)}><Maximize2 size={15} aria-hidden /></button>
+        </div>
+      )}
+      <p className="my-1.5 whitespace-pre-wrap">{f.text}</p>
+      <label htmlFor={`r-${f.id}`}>Your response</label>
+      <div className="row flex-nowrap">
+        <TextareaAuto id={`r-${f.id}`} value={response} maxLength={4000} placeholder="Reply to the client" onChange={(e) => setDraft(e.target.value)} />
+        <button className="btn s" disabled={busy} onClick={async () => { if ((await run(() => updateFeedbackAction(projectId, f.id, { response }))).ok) setDraft(null); }}>Save</button>
+      </div>
+      {big && f.imageId && <Lightbox src={imageSrc(f.imageId)} alt={alt} onClose={() => setBig(false)} />}
+    </div>
+  );
+}
+
+export function FeedbackManager({ list, activeId, ...p }: { projectId: string; list: FeedbackView[]; activeId?: string; onShow: (f: FeedbackView) => void }) {
+  const [filter, setFilter] = useState('');
+  const shown = list.filter((f) => !filter || f.status === filter);
+  return (
+    <section className="card tint bg-t-peach fill">
+      <div className="row sp mb-2.5"><h2>Feedback</h2>
+        <div><select className="min-h-8! py-1!" aria-label="Filter feedback" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">All</option>{options}</select></div>
+      </div>
+      {shown.length ? <div className="stack gap-2">{shown.map((f) => <FeedbackItem key={f.id} f={f} active={f.id === activeId} {...p} />)}</div>
+        : <Empty title="No feedback">Client feedback will appear here.</Empty>}
+    </section>
+  );
+}
