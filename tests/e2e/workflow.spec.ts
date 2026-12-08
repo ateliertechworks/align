@@ -110,7 +110,8 @@ test('full workflow from sign-up to approval', async ({ page, browser, contextOp
   await page.getByLabel('Original client request').fill('We need a modern website for our bakery. It should have a home page, a menu page and a contact page. Customers must be able to order cakes online with a payment system. Please finish ASAP.');
   await page.getByRole('button', { name: 'Analyse request' }).click();
   await page.getByText(/^Confirmed \(/).click();
-  await expect(page.getByText('“It should have a home page, a menu page and a contact page.”')).toBeVisible();
+  await expect(page.getByText('“menu page”')).toBeVisible();
+  await expect(page.getByText(/^Awaiting clarification \(/)).toBeVisible();
 
   // 4. Edit, tick, leave and return
   await page.getByLabel('Deliverables').fill('Source code and a guide');
@@ -142,7 +143,7 @@ test('full workflow from sign-up to approval', async ({ page, browser, contextOp
   const draft = await page.evaluate(() => navigator.clipboard.readText());
   await page.getByLabel('Client’s reply').fill(draft.replace('Answer: ', 'Answer: apple.com').replace(/(budget range[^\n]*\n\s*Answer: )/, '$1500 USD'));
   await page.getByRole('button', { name: 'Update analysis from reply' }).click();
-  await expect(page.getByText(/2 item\(s\) resolved/)).toBeVisible();
+  await expect(page.getByText(/3 item\(s\) resolved/)).toBeVisible(); // the date answers both “ASAP” and the missing deadline
   await expect(page.getByLabel('Constraints')).toHaveValue('Budget: 500 USD');
   await look(page, 'analyzer');
 

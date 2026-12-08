@@ -6,7 +6,7 @@ import { applyAnswers, confirmedLines, overviewOf, parseReply, unresolvedLines }
 import { REQUEST_MAX, REQUEST_MIN } from '@/lib/config';
 import { AppError, NotFoundError, STALE } from '@/lib/errors';
 import { createId } from '@/lib/id';
-import { key, uniqueBy } from '@/lib/utils';
+import { key, lines, uniqueBy } from '@/lib/utils';
 import { briefSchema, checklistSchema, questionsSchema, requestSchema, version } from '@/lib/validation';
 import type { AnalyzerState, Question, Requirement, SessionUser } from '@/types';
 import { assertEditable, getProject, isLocked, updateProjectDoc, type Project } from './repo';
@@ -37,20 +37,23 @@ export function setAnalysis(p: Project, a: Analysis, by: string) {
     ...a.unclear.map((x) => ({ ...base, id: createId(), kind: 'UNCLEAR' as const, text: x.text, evidence: x.evidence, explanation: x.explanation, suggestedQuestion: x.question })),
     ...a.missing.map((x) => ({ ...base, id: createId(), kind: 'MISSING' as const, text: x.text, explanation: x.explanation, suggestedQuestion: x.question })),
   ];
+  const generated = new Set(p.requirements.map((r) => key(r.text)));
   p.requirements = reqs;
   p.questions = byPriority(uniqueBy<Question>([
     ...reqs.flatMap((r) => (r.suggestedQuestion ? [{ id: createId(), question: r.suggestedQuestion, requirementId: r.id, priority: priorityOf(`${r.text} ${r.suggestedQuestion}`) }] : [])),
     ...a.extraQuestions.slice(0, 5).map((question) => ({ id: createId(), question, requirementId: null, priority: priorityOf(question) })),
   ], (q) => key(q.question))).slice(0, 100);
-  const list = (s: string[]) => s.join('\n'), old = p.brief;
+  const list = (s: string[]) => s.join('\n');
+  /** Lines the developer wrote stay. Lines that came from the earlier analysis do not, because the request may have changed. */
+  const own = (s: string, next: string[]) => list(lines(s).filter((l) => !generated.has(key(l)))) || list(next);
   p.brief = {
     overview: overviewOf(reqs), confirmed: list(confirmedLines(reqs)), pages: list(a.brief.pages), deadlines: list(a.brief.deadlines), unresolved: list(unresolvedLines(reqs)),
-    deliverables: old.deliverables || list(a.brief.deliverables),
-    responsibilities: old.responsibilities || list(a.brief.responsibilities),
-    constraints: old.constraints || list(a.brief.constraints),
+    deliverables: own(p.brief.deliverables, a.brief.deliverables),
+    responsibilities: own(p.brief.responsibilities, a.brief.responsibilities),
+    constraints: own(p.brief.constraints, a.brief.constraints),
   };
   const kept = p.checklist.filter((d) => !d.auto || d.done), have = new Set(kept.map((d) => key(d.title)));
-  p.checklist = [...kept, ...confirmedLines(reqs.filter((r) => r.category !== 'Limits')).filter((t) => !have.has(key(t))).map((title) => ({ id: createId(), title, done: false, auto: true }))];
+  p.checklist = [...kept, ...confirmedLines(reqs.filter((r) => r.category !== 'Limits' && r.category !== 'Responsibilities')).filter((t) => !have.has(key(t))).map((title) => ({ id: createId(), title, done: false, auto: true }))];
   Object.assign(p, { answers: [], analyzed: true, analyzedBy: by, draftAuto: true, draftMessage: buildDraft(p.clientName, p.questions), replyText: '', replyNote: '' });
   bump(p);
 }

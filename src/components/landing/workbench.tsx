@@ -9,7 +9,7 @@ import { segments } from '@/lib/analysis/highlight';
 import { byPriority, priorityOf } from '@/lib/analysis/priority';
 import { REQUEST_MAX } from '@/lib/config';
 import { draft } from '@/lib/draft-store';
-import { cx } from '@/lib/utils';
+import { cx, key, uniqueBy } from '@/lib/utils';
 
 const SAMPLES = [
   ['Bakery', 'Hi! We need a modern website for our bakery. It should have a home page, a menu page and a contact page. Customers must be able to order cakes online with a payment system. Make it user-friendly. Please finish ASAP.'],
@@ -35,7 +35,7 @@ export function Workbench({ heading: Heading = 'h2' }: { heading?: 'h2' | 'h3' }
     const marks = [...a.confirmed.map((x, i) => ({ id: `c${i}`, kind: 'CONFIRMED' as const, evidence: x.evidence })), ...a.unclear.map((x, i) => ({ id: `u${i}`, kind: 'UNCLEAR' as const, evidence: x.evidence }))];
     return {
       parts: segments(late, marks), missing: empty ? [] : a.missing, count: { ok: a.confirmed.length, warn: a.unclear.length, bad: empty ? 0 : a.missing.length },
-      questions: empty ? [] : byPriority([...a.unclear, ...a.missing].map((x) => ({ question: x.question, priority: priorityOf(`${x.text} ${x.question}`) }))),
+      questions: empty ? [] : byPriority(uniqueBy([...a.unclear, ...a.missing].map((x) => ({ question: x.question, priority: priorityOf(`${x.text} ${x.question}`) })), (q) => key(q.question))),
     };
   }, [late]);
 

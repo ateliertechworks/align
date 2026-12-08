@@ -82,4 +82,6 @@ export interface FeedbackView {
   mark: Mark | null;
   imageId: string | null;
   response: string;
+  /** Marked on an earlier website. Its page may not exist on the current one. */
+  elsewhere: boolean;
 }

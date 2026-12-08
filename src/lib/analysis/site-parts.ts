@@ -1,3 +1,5 @@
+import { clausesOf } from './wording';
+
 /** Pages and features people name in a request. Shared by the basic rules and the prototype, so both read text the same way. */
 export interface SitePart { id: string; label: string; re: RegExp; kind: 'page' | 'feature' }
 const page = (id: string, label: string, re: RegExp): SitePart => ({ id, label, re, kind: 'page' });
@@ -26,16 +28,14 @@ export const SITE_PARTS: SitePart[] = [
   feature('reviews', 'Customer reviews', /\btestimonials?\b|\bcustomer reviews\b/i),
 ];
 
-export const NEGATED = /\b(no|not|without|never|skip|exclude|except)\b|n['’]t\b/i;
-
-/** "Home and menu, but no blog" names home and menu only. */
+/** "Home and menu, but no blog" names home and menu only. So does "home and menu, maybe a blog". */
 export function partsIn(text: string): SitePart[] {
-  const clauses = text.split(/[,;.\n]|\bbut\b/i).map((c) => c.trim()).filter((c) => c && !NEGATED.test(c));
-  // Commas also separate list items, so each clause is tested alone.
+  const clauses = text.split(/\n|\.(?=\s|$)/).flatMap((l) => {
+    const all = clausesOf(l);
+    // "Blog: in or out of scope → Not now": the client's answer decides.
+    return l.includes('→') && all.some((c) => c.mood !== 'plain') ? [] : all.filter((c) => c.mood === 'plain').map((c) => c.text);
+  });
   return SITE_PARTS.filter((p) => clauses.some((c) => p.re.test(c)));
 }
-/** The phrase in the text that names a part, for use as evidence. */
-export const namedParts = (sentence: string) => partsIn(sentence).flatMap((part) => {
-  const evidence = sentence.match(part.re)?.[0];
-  return evidence ? [{ part, evidence }] : [];
-});
+/** Parts named in a piece of text, whether they are wanted or not. */
+export const partsNamed = (text: string) => SITE_PARTS.filter((p) => p.re.test(text));

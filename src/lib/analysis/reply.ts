@@ -1,16 +1,18 @@
 import type { Brief, ChecklistItem, Question, Requirement } from '@/types';
-import { hasEvidence } from '../ai/evidence';
+import { backed, hasEvidence } from '../ai/evidence';
 import type { RawReply } from '../ai/schema';
 import { key, lines, uniqueBy } from '../utils';
+import { LATER } from './draft';
+import { clausesOf } from './wording';
 
 export interface Answer { question: string; answer: string }
 
 const NOT_AN_ANSWER =
-  /^(not sure|unsure|no idea|(i )?(don'?t|do not) know|tbd|tbc|to be (confirmed|decided)|later|will (tell|let) you( know)?( later)?|-+|\?+)( yet)?[.!?]*$/i;
+  /^(not sure|unsure|no idea|(i )?(don'?t|do not) know|tbd|tbc|to be (confirmed|decided)|later|asap|as soon as possible|soon|quickly|urgent(ly)?|maybe|perhaps|probably|will (tell|let) you( know)?( later)?|-+|\?+)( yet)?[.!?]*$/i;
 
 /** Reads "N. question ... Answer: ..." blocks, also when quoted ("> ") by an email app. */
 export function parseReply(text: string): Answer[] {
-  const clean = text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*>)+[ \t]?/gm, '');
+  const clean = text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*>)+[ \t]?/gm, '').split('\n').filter((l) => l.trim() !== LATER).join('\n');
   const blocks: string[] = [];
   for (const part of clean.split(/\n(?=[ \t]*\d+[.)]\s)/)) {
     // A numbered list inside an answer has no "Answer:" of its own, so it belongs to the block above.
@@ -111,7 +113,11 @@ export function applyAnswers(state: ReplyState, answers: Answer[], ai: RawReply 
     if (r && cited(x.evidence)) resolve(r, r.suggestedQuestion, x.evidence, x.evidence);
   }
   for (const s of ['deliverables', 'responsibilities', 'constraints', 'deadlines'] as const) {
-    for (const x of ai?.brief[s] ?? []) if (cited(x.evidence)) addLine(s, x.text);
+    for (const x of ai?.brief[s] ?? []) {
+      // As for the request: the quoted answer must say what the line says, and say it firmly.
+      const claim = answers.map((a) => backed(x.text, x.evidence, a.answer)).find(Boolean);
+      if (claim && (claim.exact || claim.related) && clausesOf(x.evidence).every((c) => c.mood !== 'tentative')) addLine(s, claim.text);
+    }
   }
 
   const open = new Set(reqs.filter((r) => r.kind !== 'CONFIRMED').map((r) => r.id));

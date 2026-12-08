@@ -6,8 +6,10 @@ import { TextareaAuto } from '@/components/ui/textarea-auto';
 import { cx, uid } from '@/lib/utils';
 import type { ChecklistItem } from '@/types';
 
-export function ChecklistBox({ items, disabled, onChange, onSave }: {
+export function ChecklistBox({ items, open, disabled, onChange, onSave }: {
   items: ChecklistItem[]; disabled: boolean;
+  /** Points the client still has to settle. */
+  open: string[];
   onChange: (next: (v: ChecklistItem[]) => ChecklistItem[], now?: boolean) => void; onSave: () => void;
 }) {
   const done = items.filter((i) => i.done).length;
@@ -27,9 +29,10 @@ export function ChecklistBox({ items, disabled, onChange, onSave }: {
       ))}
       <div className="row mt-2">
         <button className="btn g s" disabled={disabled} onClick={() => onChange((l) => [...l, { id: uid(), title: '', done: false, auto: false }])}><Plus size={15} aria-hidden /> Add item</button>
-        <CopyButton text={() => checklistText(items)}>Copy</CopyButton>
+        <CopyButton text={() => checklistText(items, open)}>Copy</CopyButton>
         <button className="btn s" disabled={disabled} onClick={onSave}>Save</button>
       </div>
+      {open.length > 0 && <div className="mt-4"><h3>Awaiting clarification ({open.length})</h3><ul className="sm mt-1 list-disc pl-5">{open.map((t) => <li key={t}>{t}</li>)}</ul></div>}
     </section>
   );
 }

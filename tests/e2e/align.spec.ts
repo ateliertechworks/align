@@ -87,6 +87,8 @@ test('installable, and the instant check works offline', async ({ page, context 
   await context.setOffline(true);
   await page.goto('/sign-in');
   await expect(page).toHaveURL(/\/try$/);
+  // Some Chrome versions still report navigator.onLine = true in simulated offline mode, so the browser's own event is played here.
+  await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { value: false, configurable: true }); dispatchEvent(new Event('offline')); });
   await expect(page.getByText(/You are offline/)).toBeVisible();
   await page.getByLabel('Paste a client message').fill('We need a nice shop');
   await expect(page.locator('.marker-back mark.warn')).toHaveText('nice');

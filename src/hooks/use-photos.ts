@@ -5,7 +5,7 @@ import { loadPhoto, type Photo } from '@/lib/review/annotate';
 import type { DeviceMode } from '@/types';
 
 /** Page photos from the server, remembered while the screen is open so that marking starts at once. */
-export function usePhotos(projectId: string, revision = 0) {
+export function usePhotos(projectId: string, /** Changes when the website or prototype changes, so that old photos are not used. */ revision: string | number = 0) {
   const [cache] = useState(() => ({ photos: new Map<string, Promise<Photo>>(), urls: [] as string[] }));
   useEffect(() => () => cache.urls.forEach((u) => URL.revokeObjectURL(u)), [cache]);
   return useCallback((path: string, device: DeviceMode, fresh = false): Promise<Photo> => {

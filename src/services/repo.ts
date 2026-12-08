@@ -5,6 +5,8 @@ import type { AnalyzerState, EmbedStatus, FeedbackStatus, Mark, ProjectStatus, S
 
 export interface FeedbackDoc {
   id: string; authorId: string; text: string; status: FeedbackStatus; createdAt: string; mark: Mark | null; imageId: string | null; response: string;
+  /** The website it was marked on; null for this app's own pages. Not set on older changes. */
+  site?: string | null;
 }
 /** One project is one JSON document. Photos are stored separately. */
 export interface Project extends Omit<AnalyzerState, 'projectId' | 'locked'> {

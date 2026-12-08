@@ -92,7 +92,7 @@ export function embedStatusFromHeaders(h: http.IncomingHttpHeaders, appOrigin: s
 const bare = (u: URL) => u.hostname.replace(/^www\./, '');
 
 /** Can the site be shown in a frame, and which pages does it have? Also follows redirects such as example.com to www.example.com. */
-export async function inspectSite(input: string, appOrigin: string): Promise<{ embedStatus: EmbedStatus; pages: SitePage[]; url: string }> {
+export async function inspectSite(input: string, appOrigin: string): Promise<{ embedStatus: EmbedStatus; pages: SitePage[]; url: string; gone?: boolean }> {
   const signal = AbortSignal.timeout(6000), start = new URL(input);
   const fallback: SitePage[] = [{ path: start.pathname + start.search, label: 'Home' }];
   try {
@@ -103,6 +103,7 @@ export async function inspectSite(input: string, appOrigin: string): Promise<{ e
         url = parsePublicUrl(new URL(headers.location, url).href);
         continue;
       }
+      if (status === 404 || status === 410) return { embedStatus: 'UNKNOWN', pages: fallback, url: start.href, gone: true };
       if (status < 200 || status >= 300) break;
       return { embedStatus: embedStatusFromHeaders(headers, appOrigin), ...(bare(url) === bare(start) ? { pages: pagesFromHtml(html, url), url: url.href } : { pages: fallback, url: start.href }) };
     }

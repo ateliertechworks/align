@@ -3,7 +3,8 @@ import { analyzeRequest, askJson } from '@/lib/ai/analyze';
 import { hasEvidence, validateAnalysis } from '@/lib/ai/evidence';
 import { ruleAnalysis } from '@/lib/ai/rules';
 import { analysisSchema } from '@/lib/ai/schema';
-import { buildDraft } from '@/lib/analysis/draft';
+import { buildDraft, LATER } from '@/lib/analysis/draft';
+import { checklistText } from '@/lib/analysis/export';
 import { applyAnswers, mergeLines, parseReply, type ReplyState } from '@/lib/analysis/reply';
 import type { Requirement } from '@/types';
 
@@ -23,8 +24,25 @@ describe('evidence', () => {
     }), REQ);
     expect(a.confirmed.map((c) => c.text)).toEqual(['Home page']);
     expect(a.unclear).toEqual([]);
-    expect(a.missing.map((m) => m.text)).toEqual(['Stripe checkout', 'Modern']);
+    expect(a.missing.map((m) => m.text)).toEqual(['Modern', 'Stripe checkout']);
     expect(a.brief.pages).toEqual(['Home']);
+  });
+  const ai = (text: string, requirement: string, evidence: string, brief = {}) => validateAnalysis(analysisSchema.parse({ confirmed: [{ requirement, evidence }], unclear: [], missing: [], brief: { pages: [], deliverables: [], responsibilities: [], constraints: [], deadlines: [], ...brief } }), text);
+  it('does not let a real quote carry an invented claim', () => {
+    const a = ai('We need a website with a payment system.', 'Stripe payments with Apple Pay', 'payment system', { pages: [{ text: '10 pages including a blog', evidence: 'website' }] });
+    expect(a.confirmed.map((c) => c.text)).toEqual(['payment system']);
+    expect(a.brief.pages).toEqual([]);
+    expect(ai('Launch by 15 March.', 'Launch by 25 March', 'Launch by 15 March').confirmed[0]!.text).toBe('Launch by 15 March');
+    // Fair rewording is kept.
+    expect(ai('Customers should be able to book appointments online.', 'Online appointment booking for customers', 'book appointments online').confirmed[0]!.text).toBe('Online appointment booking for customers');
+    expect(ai('We want five pages.', '5 pages', 'five pages').confirmed[0]!.text).toBe('5 pages');
+  });
+  it('reads how the quoted words are meant', () => {
+    expect(ai('We might want a blog later.', 'Blog', 'a blog')).toMatchObject({ confirmed: [], unclear: [{ text: 'Blog: in or out of scope' }] });
+    expect(ai("We don't need payments.", 'Payments', 'payments').confirmed).toMatchObject([{ text: "We don't need payments", category: 'Limits' }]);
+    expect(ai('[10:24, 12/3/2026] Ravi: need a site', 'Deadline 12/3/2026', '12/3/2026').confirmed).toEqual([]);
+    expect(ai('We need a 5 page website. Actually make it 3 pages.', '5 page website', '5 page website')).toMatchObject({ confirmed: [{ text: 'Website' }], unclear: [{ text: 'Number of pages' }] });
+    expect(ai('A modern website please.', 'Modern website', 'modern website')).toMatchObject({ confirmed: [{ text: 'website' }], unclear: [{ evidence: 'Modern' }] });
   });
   it('rejects malformed output, moves on to the next AI and gives up cleanly', async () => {
     expect(analysisSchema.safeParse({ confirmed: 'x' }).success).toBe(false);
@@ -57,13 +75,41 @@ describe('evidence', () => {
 describe('basic rules', () => {
   it('produces only items that pass the evidence check and never names a gateway', () => {
     const a = validateAnalysis(ruleAnalysis(REQ), REQ);
-    expect(a.confirmed).toHaveLength(2);
+    expect(a.confirmed.map((c) => c.text)).toEqual(['Website', 'Home page', 'Menu page', 'Customers must order with a payment system']);
     expect(a.unclear).toHaveLength(1);
     expect(a.missing.map((m) => m.text)).toContain('Payment provider');
   });
 });
 
+describe('questions', () => {
+  it('flags a vague word inside a question, and stays fast enough to run while typing', () => {
+    expect(ruleAnalysis('A site for my gym. Can you do it quickly?').unclear.map((u) => u.evidence)).toEqual(['quickly']);
+    const long = 'We need a modern page, and a fast gallery. '.repeat(190).slice(0, 8000), start = performance.now();
+    validateAnalysis(ruleAnalysis(long), long);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+  it('asks for each decision once', () => {
+    const text = 'Build a modern, clean website quickly. I need it ASAP.', a = validateAnalysis(ruleAnalysis(text), text), q = [...a.unclear, ...a.missing].map((x) => x.question);
+    expect(new Set(q.filter((x) => /date|deadline/i.test(x))).size).toBe(1);
+    expect(new Set(q.filter((x) => /modern|clean/i.test(x))).size).toBe(1);
+  });
+});
+
 describe('draft and reply', () => {
+  it('puts five questions first, and the line before the rest never becomes an answer', () => {
+    const draft = buildDraft('Asha', Array.from({ length: 7 }, (_, i) => ({ question: `Question ${i + 1}?` })));
+    expect(draft.split(LATER)).toHaveLength(2);
+    expect(draft.indexOf('5. ')).toBeLessThan(draft.indexOf(LATER));
+    expect(draft.indexOf('6. ')).toBeGreaterThan(draft.indexOf(LATER));
+    expect(parseReply(draft)).toEqual([]);
+    expect(parseReply(draft.replace(/(5\. Question 5\?\n\s*Answer: )/, '$1Yes').replace(/^/gm, '> '))).toEqual([{ question: 'Question 5?', answer: 'Yes' }]);
+  });
+  it('does not take "ASAP" for a date', () => {
+    expect(parseReply('1. What date?\nAnswer: ASAP')).toEqual([]);
+  });
+  it('lists what waits for the client next to the checklist', () => {
+    expect(checklistText([{ id: '1', title: 'Home page', done: true, auto: true }], ['Budget'])).toBe('- [x] Home page\n\nAwaiting clarification:\n\n- Budget: To be confirmed');
+  });
   it('round-trips a draft the client filled in, also when quoted by an email app', () => {
     const draft = buildDraft('Asha Raman', [{ question: 'Budget?' }, { question: ' ' }, { question: 'Launch date?' }]);
     expect(draft).toMatch(/^Hi Asha,/);

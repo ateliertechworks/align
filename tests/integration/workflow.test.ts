@@ -60,14 +60,14 @@ describe('analyzer', () => {
   it('analyses, saves sections with version checks and keeps ids', async () => {
     await expect(analyzer.runAnalysis(pid, dev, 'too short')).rejects.toThrow('longer');
     const s = await analyzer.runAnalysis(pid, dev, REQ);
-    expect(s.requirements.filter((r) => r.kind === 'CONFIRMED')).toHaveLength(2);
+    expect(s.requirements.filter((r) => r.kind === 'CONFIRMED').map((r) => r.text)).toEqual(['Website', 'Home page', 'Menu page', 'Customers must order with a payment system']);
     await analyzer.saveBrief(pid, dev, { ...s.brief, deliverables: 'Mine' }, s.versions.brief);
     await expect(analyzer.saveBrief(pid, dev, s.brief, s.versions.brief)).rejects.toThrow('another tab');
     const list = s.checklist.map(({ id, title }, i) => ({ id, title, done: i === 0 }));
     await analyzer.saveChecklist(pid, dev, [...list, { id: 'manual-item-1', title: 'Manual', done: false }], s.versions.checklist);
     const again = await analyzer.getAnalyzer(pid, dev);
     expect(again.brief.deliverables).toBe('Mine');
-    expect(again.checklist.map((c) => [c.done, c.auto])).toEqual([[true, true], [false, true], [false, false]]);
+    expect(again.checklist.map((c) => [c.done, c.auto])).toEqual([[true, true], [false, true], [false, true], [false, true], [false, false]]);
   });
   it('updates from a reply in rounds and changes nothing without answers', async () => {
     const before = await analyzer.getAnalyzer(pid, dev);
@@ -83,9 +83,19 @@ describe('analyzer', () => {
   it('re-analysis keeps manual brief fields and ticked or manual checklist items', async () => {
     const s = await analyzer.runAnalysis(pid, dev, REQ + ' We also need a gallery.');
     expect(s.brief.deliverables).toBe('Mine');
-    expect(s.checklist.map((c) => c.title)).toEqual(expect.arrayContaining(['Manual', 'We also need a gallery']));
+    expect(s.checklist.map((c) => c.title)).toEqual(expect.arrayContaining(['Manual', 'Gallery']));
     expect((await getProject(pid, dev)).answers).toEqual([]);
     expect(s.analyzedBy).toBe('rules');
+  });
+});
+
+describe('a changed request', () => {
+  it('leaves nothing behind from the old one', async () => {
+    const id = (await projects.createProject(dev2, input)).id;
+    await analyzer.runAnalysis(id, dev2, 'I want a logo and business cards. I will send the photos. Budget is $300.');
+    const s = await analyzer.runAnalysis(id, dev2, 'We need a website with a gallery. No blog please, thank you.');
+    expect([s.brief.deliverables, s.brief.responsibilities, s.brief.constraints]).toEqual(['Website', '', 'No blog please']);
+    expect(s.checklist.map((c) => c.title)).toEqual(['Website', 'Gallery']);
   });
 });
 
@@ -146,6 +156,16 @@ describe('feedback and approval', () => {
     await review.updateFeedback(pid, list[0]!.id, dev, { status: 'IN_PROGRESS', response: 'On it' });
     expect((await review.clientProject(pid, client, APP)).feedback[0]).toMatchObject({ status: 'IN_PROGRESS', response: 'On it' });
   });
+  it('does not open a change from an earlier website on the new one', async () => {
+    const seen = async () => (await review.developerReview(pid, dev, APP)).feedback[0]!.elsewhere;
+    const move = (url: string, path: string) => updateProjectDoc(pid, null, (p) => { p.deployment = { ...p.deployment!, url, pages: [{ path, label: 'Home' }] }; });
+    expect(await seen()).toBe(false);
+    await move('https://new.example.com/', '/');
+    expect(await seen()).toBe(true);
+    await move('https://new.example.com/', '/menu');
+    expect(await seen()).toBe(false);
+    await deploy();
+  });
   it('hides archived projects from the client and makes them read-only', async () => {
     await projects.setArchived(pid, dev, true);
     await expect(review.clientProject(pid, client, APP)).rejects.toThrow('Not found');
@@ -194,6 +214,8 @@ describe('demo data', () => {
     for (const s of ['PLANNING', 'IN_REVIEW', 'READY_FOR_APPROVAL', 'COMPLETED', 'ARCHIVED']) expect(projects.filterProjects(all, { status: s }).length, s).toBeGreaterThan(0);
     expect(new Set(all.map((p) => p.category)).size).toBe(5);
     expect((await projectsOf(DEMO_CLIENT)).map((p) => p.status).sort()).toEqual(['COMPLETED', 'IN_REVIEW', 'READY_FOR_APPROVAL']);
+    // Nothing in a sample brief comes from anywhere but its request and answers.
+    for (const p of all) for (const l of p.brief.deliverables.split('\n').filter(Boolean)) expect(p.originalRequest.toLowerCase(), p.title).toContain(l.toLowerCase());
     // The bakery's reply is ready to be applied and settles everything.
     const bakery = await analyzer.getAnalyzer(DEMO_PROJECT, DEMO_DEVELOPER);
     expect((await analyzer.applyReply(DEMO_PROJECT, DEMO_DEVELOPER, bakery.replyText)).questions).toEqual([]);

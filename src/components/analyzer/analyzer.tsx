@@ -8,7 +8,7 @@ import { useAutosave } from '@/hooks/use-autosave';
 import { buildDraft } from '@/lib/analysis/draft';
 import { REQUEST_MIN } from '@/lib/config';
 import type { AnalyzerState, Question } from '@/types';
-import { briefMarkdown } from '@/lib/analysis/export';
+import { awaiting, briefMarkdown } from '@/lib/analysis/export';
 import { draft } from '@/lib/draft-store';
 import { AnalysisBoxes, type OpenKinds } from './analysis-boxes';
 import { BriefEditor } from './brief-editor';
@@ -95,8 +95,8 @@ export function Analyzer({ initial, site }: { initial: AnalyzerState; site: Site
       </div>
       <div className="bento">
         <BriefEditor value={brief.value} disabled={off} onChange={(k, v) => brief.set((b) => ({ ...b, [k]: v }))} onSave={save(brief.flush, 'Brief saved')} onPrint={async () => { if (locked || (await flushAll())) router.push(`/brief/${id}`); }}
-          file={() => briefMarkdown({ title: initial.title, client: initial.clientName, request: result.originalRequest, brief: brief.value, checklist: checklist.value, questions: questions.value.items })} name={initial.title} />
-        <ChecklistBox items={checklist.value} disabled={off} onChange={checklist.set} onSave={save(checklist.flush, 'Checklist saved')} />
+          file={() => briefMarkdown({ title: initial.title, client: initial.clientName, request: result.originalRequest, brief: brief.value, checklist: checklist.value, awaiting: awaiting(result.requirements), questions: questions.value.items })} name={initial.title} />
+        <ChecklistBox items={checklist.value} open={awaiting(result.requirements)} disabled={off} onChange={checklist.set} onSave={save(checklist.flush, 'Checklist saved')} />
       </div>
       {ask && (
         <ConfirmDialog title="Analyse again?" confirm="Analyse again" onClose={() => setAsk(false)} onConfirm={() => update('analyze')}>

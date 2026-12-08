@@ -1,76 +1,126 @@
-import { namedParts, NEGATED, partsIn } from '../analysis/site-parts';
+import { partsIn, partsNamed } from '../analysis/site-parts';
+import { FEELING, isVague, MONEY, REJECTED, statementsOf, TIME, VAGUE, type Clause } from '../analysis/wording';
+import { scopeItem, vagueItems } from './evidence';
 import type { RawAnalysis } from './schema';
 
-const VAGUE = /\b(modern|user[- ]friendly|fast|quick(?:ly)?|simple|asap|as soon as possible|professional|secure|clean|easy|intuitive|nice|attractive|beautiful|premium|affordable|soon|urgent(?:ly)?)\b/gi;
-const WHEN = /^(asap|as soon as possible|soon|quickly|urgent(ly)?)$/i;
-const ASK = /\b(needs?|wants?|should|must|include|add|have|looking for|would like|require|page|login|payment|booking|contact|gallery|blog|shop|cart|dashboard)\b/i;
-/** An amount, not just the word "budget". */
-const MONEY = /(budget|price|₹|\$|€|£|\b(usd|inr|eur|gbp|rs)\b).*\d|\d\s*(k\b|usd|inr|eur|gbp|rs\b|dollars|rupees|euros?|pounds|₹|€|£)/i;
-/** A date or a length of time, not just the word "launch". */
-const TIME =
-  /\b(by (the |next |this |end |mon|tue|wed|thu|fri|sat|sun|\d)|(\d+|one|two|three|four|five|six|eight|ten|twelve|a few) (days|weeks?|months?)|(next|this|within a|in a|end of (the )?) ?(week|month|year)|january|february|april|june|july|august|september|october|november|december)\b|\b(by|in|until|before|end of) (march|may)\b|\b(march|may) \d|\d(st|nd|rd|th)? (march|may)\b|\d{1,2}[/-]\d{1,2}/i;
-const UNSURE = /\b(not sure|unsure|don['’]?t know|do not know|no idea|undecided|not decided|haven['’]?t decided)\b/i;
+/** "We need ...", "It should have ...", "Our hiking club needs ...", "Build ...": what follows is what the client wants. */
+const LEAD = /^(?:(?:hi|hello|hey|and|also|then|please|so)\b\W*)*(?:[\p{L}\p{N}'’-]+\s+){0,5}?(?:needs?|wants?|(?:would|['’]d) like|(?:should|must|has to) (?:have|include|contain)|includes?|looking for|deliver|build|create|design|develop|add|just|with)\s+(?:to have\s+)?/iu;
+const ORDER = /^\W*(please\s+)?(keep|use|change|show|put|move|replace)\b/i;
+const REQUEST = /\b(needs?|wants?|should|must|has to|have to|include|add|looking for|would like|require|able to|make it|translate|redesign|fix|update)\b/i;
+/** A sentence about what the people using the product do. */
+const ROLE = /^\W*(customers?|users?|members?|visitors?|drivers?|staff|admins?|people|guests?|patients?|students?|parents?|teachers?|employees|buyers|sellers|readers|players)\b/i;
+const DUTY = /\b(?:send|provide|supply|write|handle|host|take|give|get|share|pay|arrange|prepare|upload|bring|manage|maintain|print|own)\b/i;
+const WHO = /^\W*(?:(?:I|[Ww]e|[Yy]ou|IT|[Cc]lient|[Mm]y \w+|[Oo]ur \w+|[Tt]he (?!site|website|app|page|shop)\w+|(?!It\b|This|That|There|The\b)[A-Z][a-z]+)(?:['’]ll|\s+(?:will|can|shall))|[Yy]ou|I|[Ww]e)\s+(?:also\s+)?(?=(?:send|provide|supply|write|handle|host|take|give|get|share|pay|arrange|prepare|upload|bring|manage|maintain|print|own)\b)/;
+const READY = /\b(logo|brand(ing)?|content|texts?|copy|photos?|images?|pictures?)\b.*\b(ready|attached|done)\b/i;
+/** Words that show a piece of a list is more than a name. */
+const VERB = /\b(is|are|was|be|am|can|could|should|must|will|would|to|that|which|who|where|when|do|does|has|have|able|it|we|i|you|they|something|anything|help|someone)\b/i;
+const PERSON = /^((web|app|graphic|good|new) )*(developer|designer|freelancer|agency|quote)\b/i;
 
-/** "No blog", an amount or a date is a limit, not something to deliver. */
-const isLimit = (s: string) => (NEGATED.test(s) || MONEY.test(s) || TIME.test(s)) && partsIn(s).length === 0;
-const category = (s: string) =>
-  isLimit(s) ? 'Limits' : /pay/i.test(s) ? 'Payments'
-    : /page|home|about|contact|gallery|blog/i.test(s) ? 'Pages'
-      : /login|account|sign|booking|cart|search|order/i.test(s) ? 'Features' : 'General';
+/** Things people ask for without a verb: "training for 3 staff members", "website for my garage". Keeps "Best, Marta" out of the list. */
+const THING = /\b(logo|training|manual|guide|source code|files?|forms?|documents?|documentation|report|video|banner|design|pages?|support|seo)\b/i;
+const DONE = /definition of done|(done|finished|complete) (when|once|if)|acceptance/i;
 
-const CHECKS: [RegExp, string, string, string][] = [
-  [MONEY, 'Budget', 'Sets scope and what can be delivered.', 'What budget range should I plan for?'],
-  [TIME, 'Deadline', 'Affects planning and priorities.', 'Is there a fixed launch date or deadline?'],
-  [/\bpages?\b/i, 'Number of pages', 'Decides how much there is to design and build.', 'How many pages do you need, and which ones?'],
-  [/definition of done|(done|finished|complete) (when|once|if)|acceptance/i, 'Definition of done', 'Without it, nobody can say when the work is finished.', 'What must be working for you to call this project finished?'],
-  [/domain|hosting|\bhost/i, 'Domain and hosting', 'Someone must own and pay for them.', 'Who will provide the domain and hosting?'],
-  [/logo|brand|content|copy|photos?|images?/i, 'Content and branding assets', 'Delays are common when assets arrive late.', 'Who will supply the logo, text and images, and by when?'],
-  [/react|wordpress|shopify|wix|php|next\.?js|stack|platform/i, 'Preferred technology', 'Impacts cost and future maintenance.', 'Do you have a technology or platform preference?'],
+const WEB = /\b(web ?sites?|sites?|web ?app|web|landing page|home ?page|pages?|online (shop|store)|e-?commerce|blog|portfolio|dashboard)\b/i;
+const APP = /\b(app|android|ios|iphone|ipad|software)\b/i;
+const PRINT = /\b(brochure|booklet|flyers?|poster|business cards?|leaflet|report|print|translate|translation)\b/i;
+
+const CONTENT = /\b(logo|brand(ing)?|content|texts?|copy|photos?|images?|pictures?)\b/i;
+interface Check { said: (s: string) => boolean; item: string; why: string; ask: string; for: 'all' | 'web' | 'software' }
+const CHECKS: Check[] = [
+  { said: (s) => MONEY.test(s), item: 'Budget', why: 'Sets scope and what can be delivered.', ask: 'What budget range should I plan for?', for: 'all' },
+  { said: (s) => TIME.test(s) && !CONTENT.test(s) && !DUTY.test(s), item: 'Deadline', why: 'Affects planning and priorities.', ask: 'Is there a fixed launch date or deadline?', for: 'all' },
+  { said: (s) => /\bpages?\b/i.test(s), item: 'Number of pages', why: 'Decides how much there is to design and build.', ask: 'How many pages do you need, and which ones?', for: 'web' },
+  { said: (s) => DONE.test(s), item: 'Definition of done', why: 'Without it, nobody can say when the work is finished.', ask: 'What must be working for you to call this project finished?', for: 'all' },
+  { said: (s) => /domain|hosting|\bhost/i.test(s), item: 'Domain and hosting', why: 'Someone must own and pay for them.', ask: 'Who will provide the domain and hosting?', for: 'web' },
+  { said: (s) => CONTENT.test(s) && (WHO.test(s) || READY.test(s)), item: 'Content and branding assets', why: 'Delays are common when assets arrive late.', ask: 'Who will supply the logo, text and images, and by when?', for: 'all' },
+  { said: (s) => /react|wordpress|shopify|wix|\bphp\b|next\.?js|\bstack\b|platform|android|\bios\b|iphone/i.test(s), item: 'Preferred technology', why: 'Impacts cost and future maintenance.', ask: 'Do you have a technology or platform preference?', for: 'software' },
 ];
 
-/** Says something about one of the checked topics (other than pages, which are read separately). */
-const isFact = (s: string) => CHECKS.some(([re, item]) => item !== 'Number of pages' && re.test(s));
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const ENDS = new RegExp(`^(?:(?:an?|the|some|our|very|really|also|just|and|with|${VAGUE.source.slice(3, -3)})(?:\\s+|,\\s*|$))+|(?:\\s+(?:please|${VAGUE.source.slice(3, -3)}))+$`, 'gi');
+/** "a modern website for our bakery" names a "website for our bakery". The result is always a piece of the original. */
+const nameOf = (piece: string) => piece.trim().replace(/[.!?]+$/, '').replace(ENDS, '').replace(/(\s+(at|in|for|with|an?|the|and|of))+$/i, '').trim();
 
 /** The rule-based analyser. No AI involved: used live in the browser, and on the server when no AI answers (labelled as such). */
 export function ruleAnalysis(text: string): RawAnalysis {
-  const sentences = text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter((s) => s.length > 3);
-  const confirmed: RawAnalysis['confirmed'] = [];
-  const unclear: RawAnalysis['unclear'] = [];
-  const seen = new Set<string>();
-  const known = (s: string) => !UNSURE.test(s) && (!s.endsWith('?') || ASK.test(s));
-  for (const s of sentences) {
-    const vague = s.match(VAGUE) ?? [];
-    for (const word of vague) {
-      if (seen.has(word.toLowerCase())) continue;
-      seen.add(word.toLowerCase());
-      unclear.push({
-        requirement: `Meaning of “${word}”`, evidence: word,
-        explanation: `“${word}” means something different to each person, so it cannot be built or checked yet.`,
-        question: WHEN.test(word) ? `What date do you have in mind for “${word}”?` : `What does “${word.toLowerCase()}” mean for you? Is there an example site you like?`,
-      });
+  type Item = RawAnalysis['confirmed'][number] & { section: 'pages' | 'deliverables' | 'responsibilities' | 'constraints' | 'deadlines' };
+  const items: Item[] = [], vague: string[] = [], scope: ReturnType<typeof scopeItem>[] = [], said: string[] = [];
+  const statements = statementsOf(text).filter((s) => !s.ignored);
+  const push = (evidence: string, section: Item['section'], category: string, requirement = evidence.replace(/[.!?]+$/, '')) => { if (requirement.length > 1) items.push({ requirement: capital(requirement), evidence, category, section }); };
+  const feature = (e: string, name?: string) => {
+    if (DONE.test(e)) return push(e, 'constraints', 'Limits');
+    if (!name && /^\W*((it|the (web)?site|the app)\s+)?(must|should|has to)\b/i.test(e) && !partsNamed(e).length) return push(e, 'constraints', 'General');
+    const parts = partsNamed(e), role = !name && ROLE.test(e), page = parts.some((p) => p.kind === 'page');
+    push(e, parts.length || role || /\b(page|form)s?$/i.test(name ?? e) ? 'pages' : 'deliverables', parts.some((p) => p.id === 'pay') ? 'Payments' : page || /\bpages?$/i.test(name ?? e) ? 'Pages' : parts.length || role ? 'Features' : 'General', name);
+  };
+  /** A list of names. Returns false when some piece is more than a name. */
+  const names = (object: string) => {
+    const pieces = object.replace(/[.!?]+$/, '').split(/\s+(?:and|with|&|\+)\s+(?:also\s+|with\s+)?/i).map(nameOf).filter(Boolean);
+    if (pieces.some((p) => VERB.test(p) || /\bones?$/i.test(p) || isVague(p) || p.split(/\s+/).length > 8)) return false;
+    for (const p of pieces) if (!PERSON.test(p)) feature(p, p);
+    return true;
+  };
+  const thing = (s: string) => partsNamed(s).length > 0 || [THING, WEB, APP, PRINT].some((re) => re.test(s));
+
+  for (const s of statements) {
+    if (s.text.replace(/\W/g, '').length < 3) continue;
+    for (const c of s.clauses) {
+      const words = c.text.match(VAGUE) ?? [], feeling = c.text.match(FEELING)?.[1];
+      vague.push(...words, ...(feeling && !words.some((w) => w.includes(feeling)) ? [feeling] : []));
     }
-    // A vague sentence can still name something definite: "a simple site with a contact form".
-    if (vague.length) {
-      for (const { part, evidence } of namedParts(s)) confirmed.push({ requirement: part.kind === 'page' ? `${part.label} page` : part.label, evidence, category: part.id === 'pay' ? 'Payments' : part.kind === 'page' ? 'Pages' : 'Features' });
-      // So can "keep it simple, my budget is $500".
-      for (const c of s.replace(/[.!?]$/, '').split(/,\s+|;\s*|\s+(?:and|but)\s+/)) if (!UNSURE.test(c) && partsIn(c).length === 0 && (MONEY.test(c) || TIME.test(c) || (!c.match(VAGUE) && isFact(c)))) confirmed.push({ requirement: c, evidence: c, category: category(c) });
-    } else if (known(s) && (ASK.test(s) || isFact(s) || (isLimit(s) && /^no\b/i.test(s)))) confirmed.push({ requirement: s.replace(/[.!?]$/, ''), evidence: s, category: category(s) });
+    said.push(...s.clauses.filter((c) => c.mood === 'plain' || (c.mood === 'negated' && !/\?\W*$/.test(s.text))).map((c) => c.text));
+
+    const run = s.clauses.filter((c) => c.mood === 'tentative' && (partsNamed(c.text).length > 0 || !/not sure|unsure|know|idea|decided/i.test(c.text)));
+    for (const c of run) {
+      const name = partsNamed(c.text).map((p) => p.label).join(' and ') || capital(nameOf(c.text.replace(/^.*?\b(maybe|perhaps|possibly|probably|might (want|need|add)|thinking (of|about)|considering)\b/i, '').replace(/\b((could|can|may) (come|wait)|later|too|eventually|in (the )?future|if possible)\b/gi, ' ').replace(/\s+/g, ' ')));
+      scope.push(scopeItem(name || c.text, c.text, text.slice(run[0]!.start, run.at(-1)!.end).replace(/[.!?]+$/, '')));
+    }
+
+    const isFact = (c: Clause) => MONEY.test(c.text) || TIME.test(c.text) || WHO.test(c.text) || READY.test(c.text);
+    const first = s.clauses[0]!;
+    // "Drivers log in, see their route and mark parcels": one requirement, not three.
+    if (s.clauses.every((c) => c.mood === 'plain' && !isFact(c)) && !isVague(s.text) && (ROLE.test(s.text) || ORDER.test(s.text) || (REQUEST.test(first.text) && !LEAD.test(first.text)))) { feature(s.text); continue; }
+    let inList = false;
+    const bare = !s.clauses.some((c) => VERB.test(c.text) || REQUEST.test(c.text) || ORDER.test(c.text));
+    for (const c of s.clauses) {
+      if (c.mood === 'negated') { if (REJECTED.test(c.text) || REQUEST.test(c.text) || isFact(c)) { if (!isVague(c.text)) push(c.text, 'constraints', 'Limits'); } continue; }
+      if (c.mood !== 'plain') continue;
+      if (WHO.test(c.text) || READY.test(c.text)) { push(c.text, MONEY.test(c.text) ? 'constraints' : 'responsibilities', MONEY.test(c.text) ? 'Limits' : 'Responsibilities'); continue; }
+      let t = c.text;
+      const lead = t.match(LEAD)?.[0];
+      if (TIME.test(t)) {
+        // "We need a website by 15 March" states a thing and a date.
+        const cut = lead ? t.slice(lead.length).search(/\s(by|before|until|within|in)\s/i) : -1, when = cut > 2 ? t.slice(lead!.length + cut + 1) : t;
+        push(TIME.test(when) ? when : t, 'deadlines', 'Limits');
+        if (when === t || !TIME.test(when)) continue;
+        t = t.slice(0, lead!.length + cut);
+      } else if (MONEY.test(t)) { push(t, 'constraints', 'Limits'); continue; }
+      if (lead && names(t.slice(lead.length))) inList = true;
+      else if ((inList || (bare && thing(t))) && !lead && !REQUEST.test(t) && names(t)) inList = true;
+      else if (inList && !lead && !isVague(t)) feature(t);
+      else if (!isVague(t) && (REQUEST.test(t) || ROLE.test(t) || CHECKS.some((k) => k.item !== 'Number of pages' && k.said(t)))) feature(t);
+      // A vague sentence can still name something definite.
+      else for (const p of partsIn(t)) { const e = t.match(p.re)?.[0]; if (e) feature(e); }
+    }
   }
-  // What is not listed as missing must have been said, so questions and "not sure" do not count.
-  const said = sentences.filter(known).join('\n');
-  const missing = CHECKS.filter(([re]) => !re.test(said)).map(([, item, whyItMatters, question]) => ({ item, whyItMatters, question }));
-  if (/payment/i.test(text) && !/stripe|razorpay|paypal|\bupi\b|gateway/i.test(text)) {
+
+  // "home, menu and contact pages" names three pages.
+  for (const i of items) if (i.section === 'pages' && /^(home|about|services|menu|contact|pricing|events)$/i.test(i.requirement)) i.requirement += ' page';
+  for (const i of items) i.requirement = i.requirement.replace(/^(home|about|services|menu|contact|gallery|events|pricing) pages$/i, '$1 page');
+
+  const web = WEB.test(said.join('\n')) && !PRINT.test(said.join('\n')), software = web || APP.test(said.join('\n'));
+  const missing = CHECKS.filter((k) => (k.for === 'all' || (k.for === 'web' ? web : software)) && !said.some(k.said)).map((k) => ({ item: k.item, whyItMatters: k.why, question: k.ask }));
+  if (!software && !items.some((i) => i.section === 'pages' || i.section === 'deliverables')) missing.unshift({ item: 'What to deliver', whyItMatters: 'The request does not name anything to build.', question: 'What exactly should I deliver?' });
+  if (said.some((s) => partsIn(s).some((p) => p.id === 'pay')) && !/stripe|razorpay|paypal|\bupi\b|gateway/i.test(said.join('\n'))) {
     missing.push({
       item: 'Payment provider', whyItMatters: '“Payment” is stated but no provider or method is.',
       question: 'Which payment provider and methods should be supported?',
     });
   }
+  const section = (name: Item['section']) => items.filter((i) => i.section === name).map((i) => ({ text: i.requirement, evidence: i.evidence })).slice(0, 60);
   return {
-    confirmed: confirmed.slice(0, 80), unclear: unclear.slice(0, 60), missing, questions: [],
-    brief: {
-      pages: confirmed.filter((c) => /Pages|Features/.test(c.category ?? '')).map((c) => ({ text: c.requirement, evidence: c.evidence })),
-      deliverables: [], responsibilities: [], constraints: confirmed.filter((c) => c.category === 'Limits' && (MONEY.test(c.evidence) || !TIME.test(c.evidence))).map((c) => ({ text: c.requirement, evidence: c.evidence })),
-      deadlines: sentences.filter((s) => known(s) && TIME.test(s)).map((s) => ({ text: s, evidence: s })),
-    },
+    confirmed: items.slice(0, 80).map(({ requirement, evidence, category }) => ({ requirement, evidence, category })),
+    unclear: [...vagueItems(vague), ...scope].slice(0, 60).map(({ text: requirement, ...x }) => ({ requirement, ...x })), missing, questions: [],
+    brief: { pages: section('pages'), deliverables: section('deliverables'), responsibilities: section('responsibilities'), constraints: section('constraints'), deadlines: section('deadlines') },
   };
 }

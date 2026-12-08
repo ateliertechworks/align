@@ -12,20 +12,20 @@ const ids = (s: string) => partsIn(s).map((p) => p.id);
 describe('the example from the plan', () => {
   it('separates the contact form, the vague words and the gaps', () => {
     const text = 'Build a modern website quickly. It needs a contact form.', a = validateAnalysis(ruleAnalysis(text), text);
-    expect(a.confirmed.map((c) => c.evidence)).toEqual(['It needs a contact form.']);
+    expect(a.confirmed.map((c) => c.evidence)).toEqual(['website', 'contact form']);
     expect(a.unclear.map((u) => u.evidence)).toEqual(['modern', 'quickly']);
     expect(a.missing.map((m) => m.text)).toEqual(expect.arrayContaining(['Number of pages', 'Content and branding assets', 'Definition of done']));
   });
   it('keeps definite parts of a vague sentence', () => {
     const text = 'I want a simple site with a contact form and a gallery.';
-    expect(validateAnalysis(ruleAnalysis(text), text).confirmed.map((c) => c.text)).toEqual(expect.arrayContaining(['Contact form', 'Gallery page']));
+    expect(validateAnalysis(ruleAnalysis(text), text).confirmed.map((c) => c.text)).toEqual(expect.arrayContaining(['Contact form', 'Gallery']));
   });
 });
 
 it('treats "no blog" as a limit, not a deliverable', () => {
   const a = ruleAnalysis('I need a gallery page. No blog.');
   expect(a.brief.constraints.map((c) => c.text)).toEqual(['No blog']);
-  expect(a.brief.pages.map((c) => c.text)).toEqual(['I need a gallery page']);
+  expect(a.brief.pages.map((c) => c.text)).toEqual(['Gallery page']);
 });
 
 describe('a stated fact is never lost', () => {
@@ -37,7 +37,7 @@ describe('a stated fact is never lost', () => {
   });
   it('keeps an amount and a date next to a vague word', () => {
     const r = read('Keep it simple, my budget is $500 and launch by 3 May.');
-    expect(r.ok).toEqual(['my budget is $500', 'launch by 3 May']);
+    expect(r.ok).toEqual(['My budget is $500', 'Launch by 3 May']);
     expect(r.missing).not.toContain('Budget');
     expect(r.missing).not.toContain('Deadline');
   });
@@ -66,6 +66,9 @@ describe('prototype', () => {
   it('contains only pages the brief names', () => {
     expect(ids('home, menu and contact pages, but no blog')).toEqual(['home', 'menu', 'contact']);
     expect(ids("We don't need a gallery. Tell us about prices")).toEqual([]);
+    expect(ids('Home page, maybe a blog')).toEqual(['home']);
+    expect(ids('No blog, gallery or login')).toEqual([]);
+    expect([ids('Blog: in or out of scope → Yes please'), ids('Blog: in or out of scope → Later, after launch')]).toEqual([['blog'], []]);
     const p = buildPrototype('Cake shop', '', { ...emptyBrief(), confirmed: 'A menu page\nContact form', unresolved: 'Budget (missing)' });
     expect(p.pages.map((x) => x.id)).toEqual(['home', 'menu', 'contact']);
     expect(p.features).toEqual(['form']);

@@ -5,6 +5,7 @@ import { validateImage } from '@/lib/image';
 import { store } from '@/lib/store';
 import { hashToken, newToken } from '@/lib/tokens';
 import { inspectSite } from '@/lib/url/inspect-site';
+import { pageUrl, samePage } from '@/lib/url/page-path';
 import { parsePublicUrl } from '@/lib/url/public-url';
 import { feedbackSchema, feedbackUpdateSchema } from '@/lib/validation';
 import type { FeedbackView, SessionUser } from '@/types';
@@ -14,8 +15,17 @@ import { assertEditable, getProject, imageKey, isLocked, linkProject, projectsOf
 
 const isPrototype = (p: Project) => !!p.prototype && !!p.deployment?.url.startsWith(`/p/${p.prototype.token}/`);
 const site = (p: Project, origin: string) => p.deployment && { ...p.deployment, url: new URL(p.deployment.url, origin).href, revision: isPrototype(p) ? p.prototype!.revision : 0 };
+/** Pages that this app serves itself: the demo website and prototypes. They are stored without a domain. */
+const isOwn = (path: string) => /^\/(demo-site|p)\//.test(path);
+const siteOf = (p: Project) => (!p.deployment || p.deployment.url.startsWith('/') ? null : new URL(p.deployment.url).origin);
+/** The change was marked on a website that has been replaced since, and the new one is not known to have that page. */
+function isElsewhere(p: Project, f: Project['feedback'][number]) {
+  const path = f.mark?.pagePath, now = siteOf(p);
+  if (!path || !p.deployment || p.deployment.pages.some((x) => samePage(x.path, path))) return false;
+  return f.site === undefined ? isOwn(path) !== (now === null) : f.site !== now;
+}
 const feedbackOf = (p: Project): FeedbackView[] =>
-  p.feedback.map((f, i) => ({ id: f.id, number: p.feedback.length - i, text: f.text, status: f.status, createdAt: f.createdAt, mark: f.mark, imageId: f.imageId, response: f.response }));
+  p.feedback.map((f, i) => ({ id: f.id, number: p.feedback.length - i, text: f.text, status: f.status, createdAt: f.createdAt, mark: f.mark, imageId: f.imageId, response: f.response, elsewhere: isElsewhere(p, f) }));
 
 export async function developerReview(id: string, user: SessionUser, origin: string) {
   const p = await getProject(id, user, 'DEVELOPER');
@@ -42,9 +52,21 @@ export const clientProjects = projectsOf;
 
 export async function saveDeployment(id: string, user: SessionUser, input: string, origin: string) {
   assertEditable(await getProject(id, user, 'DEVELOPER'));
-  const url = parsePublicUrl(input);
+  const typed = input.trim(), url = parsePublicUrl(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`);
   if (url.origin === origin) throw new AppError('Enter the address of the client’s website, not of this app.');
-  const { embedStatus, pages, url: finalUrl } = await inspectSite(url.href, origin);
+  let found = await inspectSite(url.href, origin);
+  // "https://site.vercel.app/home" may not exist while the website itself does: open its first page.
+  if (found.gone && url.pathname !== '/') {
+    const first = await inspectSite(url.origin, origin);
+    if (first.embedStatus !== 'UNKNOWN') found = first;
+  }
+  if (found.gone) throw new AppError('Nothing was found at this address. Check that the website is deployed and the address is right.');
+  // Browsers do not show an http page inside an https app.
+  if (origin.startsWith('https:') && found.url.startsWith('http:')) {
+    const secure = await inspectSite(found.url.replace(/^http:/, 'https:'), origin);
+    found = secure.embedStatus !== 'UNKNOWN' ? secure : { ...found, embedStatus: 'BLOCKED' };
+  }
+  const { embedStatus, pages, url: finalUrl } = found;
   await updateProjectDoc(id, user, (p) => {
     assertEditable(p);
     p.deployment = { url: finalUrl, embedStatus, pages, scriptDetected: false };
@@ -62,6 +84,11 @@ export async function recheckSite(id: string, user: SessionUser, origin: string)
     if (p.deployment) Object.assign(p.deployment, { embedStatus: found.embedStatus }, found.pages.length ? { pages: found.pages } : {});
   }, true);
   if (found.embedStatus === 'BLOCKED') throw new AppError('The website still refuses to be shown inside this app.');
+}
+/** For an address typed by hand. Only a clear "not found" counts: a slow or strict website gets the benefit of the doubt. */
+export async function pageExists(id: string, user: SessionUser, path: string, origin: string) {
+  const d = site(await getProject(id, user), origin), url = d && pageUrl(d.url, path);
+  return !!url && (new URL(url).origin === origin || !(await inspectSite(url, origin)).gone);
 }
 export const markScriptDetected = (id: string, user: SessionUser) =>
   updateProjectDoc(id, user, (p) => { if (p.deployment) p.deployment.scriptDetected = true; }, true);
@@ -140,7 +167,7 @@ export async function submitFeedback(id: string, user: SessionUser, input: unkno
       assertEditable(p);
       if (p.feedback.some((f) => f.id === d.submitKey)) return false; // Double submit
       if (p.feedback.length >= 200) throw new AppError('This project has reached 200 feedback items.');
-      p.feedback.unshift({ id: d.submitKey, authorId: user.id, text: d.text, mark: d.mark, imageId, status: 'PENDING', response: '', createdAt: new Date().toISOString() });
+      p.feedback.unshift({ id: d.submitKey, authorId: user.id, text: d.text, mark: d.mark, site: siteOf(p), imageId, status: 'PENDING', response: '', createdAt: new Date().toISOString() });
       return true;
     });
     if (!added) await drop();

@@ -22,7 +22,7 @@ export function ClientProjectView({ project: p }: { project: ClientProject }) {
   const preview = useRef<PreviewHandle>(null);
   const toast = useToast();
   const { device, setDevice } = useDevice();
-  const m = useMarking(p.projectId, preview, p.deployment?.revision);
+  const m = useMarking(p.projectId, preview, `${p.deployment?.url} ${p.deployment?.revision}`);
   const site = p.deployment, home = site ? (site.pages[0]?.path ?? '/') : '/';
   const [path, setPath] = useState(home);
   const open = p.status !== 'COMPLETED', marking = m.step.at !== 'off';
@@ -82,7 +82,7 @@ export function ClientProjectView({ project: p }: { project: ClientProject }) {
       </details>
       <div className="split">
         {site ? (
-          <WebsitePreview ref={preview} projectId={p.projectId} site={site} device={device} onDevice={pickDevice} path={path} onPath={marking ? pickPath : setPath} cover={cover}
+          <WebsitePreview ref={preview} photo={m.prefetch} projectId={p.projectId} site={site} device={device} onDevice={pickDevice} path={path} onPath={marking ? pickPath : setPath} cover={cover}
             note={s.at === 'marking' && <p className="hint"><span className="touch">Tap what should change. Drag the mark to move it, or its corner to resize.</span>{' '}<span className="mouse">Drag around what should change. Scroll to see the rest of the page.</span> Wrong page? Choose it above.</p>}
             footer={open && <MarkBar marking={marking} ready={s.at === 'marking'} hasMark={!!m.rect} shape={m.shape} onStart={() => start()} onShape={m.setShape} onRetake={() => start(true)} onCancel={m.cancel} onDone={done} />} />
         ) : <div className="pane"><Empty title="No website connected">Your developer has not added the website yet.</Empty></div>}

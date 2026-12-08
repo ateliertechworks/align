@@ -3,7 +3,7 @@ import type { RequirementKind } from '@/types';
 const fold = (c: string) => c.normalize('NFKC').replace(/[‘’‚‛′]/g, "'").replace(/[“”„‟″]/g, '"').toLowerCase();
 
 /** Same comparison as the evidence check, but remembers where every character came from. */
-function folded(s: string) {
+function foldText(s: string) {
   let text = '';
   const at: number[] = [];
   for (let i = 0; i < s.length; i++) {
@@ -14,19 +14,24 @@ function folded(s: string) {
   }
   return { text, at };
 }
-const wordy = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
+// One request is searched for many quotes in a row, so the last long text is kept.
+let last: { s: string; f: ReturnType<typeof foldText> } | null = null;
+const folded = (s: string) => (last?.s === s ? last : (last = { s, f: foldText(s) })).f;
+// Only for scripts that put spaces between words.
+const wordy = (c: string | undefined) => !!c && /[\p{Script=Latin}\p{N}]/u.test(c);
 
-/** Where a quote sits in the request. Prefers whole words, so "nice" is not found inside "Venice". */
-export function findQuote(source: string, quote: string): [number, number] | null {
-  const s = folded(source), q = folded(quote).text.trim();
-  if (q.length < 2) return null;
-  let first = -1;
+/** Every place where a quote sits in the text as whole words, so "nice" is not found inside "Venice". A plural may follow: "contact page" is in "contact pages". */
+export function findQuotes(source: string, quote: string): [number, number][] {
+  const s = folded(source), q = foldText(quote).text.trim(), out: [number, number][] = [];
+  if (q.length < 2) return out;
   for (let i = s.text.indexOf(q); i >= 0; i = s.text.indexOf(q, i + 1)) {
-    if (first < 0) first = i;
-    if (!(wordy(s.text[i - 1]) && wordy(q[0])) && !(wordy(s.text[i + q.length]) && wordy(q.at(-1)))) { first = i; break; }
+    const rest = s.text.slice(i + q.length);
+    if ((wordy(s.text[i - 1]) && wordy(q[0])) || (wordy(q.at(-1)) && wordy(rest[0]) && !/^e?s(?![\p{L}\p{N}])/u.test(rest))) continue;
+    out.push([s.at[i]!, s.at[i + q.length - 1]! + 1]);
   }
-  return first < 0 ? null : [s.at[first]!, s.at[first + q.length - 1]! + 1];
+  return out;
 }
+export const findQuote = (source: string, quote: string) => findQuotes(source, quote)[0] ?? null;
 
 export interface Segment { text: string; id: string | null; kind: RequirementKind | null }
 interface Quoted { id: string; kind: RequirementKind; evidence: string | null }

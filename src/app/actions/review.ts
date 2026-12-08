@@ -31,6 +31,12 @@ export const recheckSiteAction = async (id: string) =>
     await rateLimit(`embed:${u.id}`, 60, 3600);
     await review.recheckSite(id, u, await appOrigin());
   });
+export const pageExistsAction = async (id: string, path: string) =>
+  action(async () => {
+    const u = await actionUser();
+    await rateLimit(`page:${u.id}`, 120, 3600);
+    return review.pageExists(id, u, String(path), await appOrigin());
+  });
 export const scriptDetectedAction = async (id: string) => action(async () => review.markScriptDetected(id, await actionUser()));
 export const inviteAction = async (id: string) =>
   run('DEVELOPER', async (u) => {

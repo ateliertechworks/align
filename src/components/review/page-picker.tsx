@@ -6,7 +6,7 @@ import type { SitePage } from '@/types';
 const OTHER = '::other';
 
 /** Chooses which page of the website to look at. */
-export function PagePicker({ pages, path, onPick }: { pages: SitePage[]; path: string; onPick: (path: string) => void }) {
+export function PagePicker({ pages, path, onPick, onType }: { pages: SitePage[]; path: string; onPick: (path: string) => void; /** An address typed by hand, which may not exist. */ onType: (path: string) => void }) {
   const [typing, setTyping] = useState(false);
   const known = pages.find((p) => samePage(p.path, path));
   if (typing) {
@@ -14,7 +14,7 @@ export function PagePicker({ pages, path, onPick }: { pages: SitePage[]; path: s
       <form className="grow flex gap-2" onSubmit={(e) => {
         e.preventDefault();
         const raw = String(new FormData(e.currentTarget).get('path')).trim(), p = raw.startsWith('/') ? raw : `/${raw}`;
-        if (isPagePath(p)) onPick(p);
+        if (isPagePath(p)) onType(p);
         setTyping(false);
       }}>
         <input name="path" autoFocus placeholder="/about" aria-label="Page address" /><button className="btn s">Go</button>
