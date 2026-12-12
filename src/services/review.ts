@@ -10,6 +10,7 @@ import { parsePublicUrl } from '@/lib/url/public-url';
 import { feedbackSchema, feedbackUpdateSchema } from '@/lib/validation';
 import type { FeedbackView, SessionUser } from '@/types';
 import { assertEditable, getProject, imageKey, isLocked, linkProject, projectsOf, readProject, updateProjectDoc, type Project } from './repo';
+import { checkScope, log, needsDecision, scopeNote, signatureOf, statusNote } from './scope';
 
 /* ---- What the two review screens show ---- */
 
@@ -25,14 +26,17 @@ function isElsewhere(p: Project, f: Project['feedback'][number]) {
   return f.site === undefined ? isOwn(path) !== (now === null) : f.site !== now;
 }
 const feedbackOf = (p: Project): FeedbackView[] =>
-  p.feedback.map((f, i) => ({ id: f.id, number: p.feedback.length - i, text: f.text, status: f.status, createdAt: f.createdAt, mark: f.mark, imageId: f.imageId, response: f.response, elsewhere: isElsewhere(p, f) }));
+  p.feedback.map((f, i) => ({
+    id: f.id, number: p.feedback.length - i, text: f.text, status: f.status, createdAt: f.createdAt, mark: f.mark, imageId: f.imageId, response: f.response, elsewhere: isElsewhere(p, f),
+    scope: f.scope ?? null, decision: f.decision ?? null, needsDecision: needsDecision(f), history: f.history ?? [],
+  }));
 
 export async function developerReview(id: string, user: SessionUser, origin: string) {
   const p = await getProject(id, user, 'DEVELOPER');
   return {
     projectId: id, status: p.status, locked: isLocked(p), client: { name: p.clientName, email: p.clientEmail }, joined: p.members.length > 0,
     deployment: site(p, origin), inviteExpiresAt: p.invite && new Date(p.invite.expiresAt) > new Date() ? p.invite.expiresAt : null,
-    approval: p.approval, feedback: feedbackOf(p), analyzed: p.analyzed,
+    approval: p.approval, feedback: feedbackOf(p), analyzed: p.analyzed, signature: signatureOf(p),
     prototype: isPrototype(p) ? { style: p.prototype!.style, outdated: p.prototype!.briefVersion !== p.versions.brief } : null,
   };
 }
@@ -42,7 +46,7 @@ export async function clientProject(id: string, user: SessionUser, origin: strin
   const p = await getProject(id, user, 'CLIENT');
   return {
     projectId: id, title: p.title, status: p.status, developerName: p.developerName, deployment: site(p, origin), isPrototype: isPrototype(p),
-    brief: p.brief, approval: p.approval, feedback: feedbackOf(p),
+    brief: p.brief, approval: p.approval, feedback: feedbackOf(p), signature: signatureOf(p),
   };
 }
 export type ClientProject = Awaited<ReturnType<typeof clientProject>>;
@@ -165,12 +169,18 @@ export async function submitFeedback(id: string, user: SessionUser, input: unkno
   try {
     const added = await updateProjectDoc(id, user, (p) => {
       assertEditable(p);
-      if (p.feedback.some((f) => f.id === d.submitKey)) return false; // Double submit
+      if (p.feedback.some((f) => f.id === d.submitKey)) return null; // Double submit
       if (p.feedback.length >= 200) throw new AppError('This project has reached 200 feedback items.');
-      p.feedback.unshift({ id: d.submitKey, authorId: user.id, text: d.text, mark: d.mark, site: siteOf(p), imageId, status: 'PENDING', response: '', createdAt: new Date().toISOString() });
-      return true;
+      // Scope Guard: every request is compared with the brief the client signed, before anyone works on it.
+      const scope = checkScope(p, d.text, d.mark?.pagePath ?? null);
+      const f: Project['feedback'][number] = { id: d.submitKey, authorId: user.id, text: d.text, mark: d.mark, site: siteOf(p), imageId, status: 'PENDING', response: '', createdAt: new Date().toISOString(), scope, decision: null, history: [] };
+      log(f, user.name, 'Sent');
+      if (scope) log(f, 'Align', scopeNote(scope));
+      p.feedback.unshift(f);
+      return { scope };
     });
     if (!added) await drop();
+    return added ? added.scope : null;
   } catch (e) {
     await drop();
     throw e;
@@ -184,8 +194,12 @@ export async function updateFeedback(id: string, feedbackId: string, user: Sessi
     if (p.archived) assertEditable(p);
     const f = p.feedback.find((x) => x.id === feedbackId);
     if (!f) throw new NotFoundError();
-    if (d.status) f.status = d.status;
-    if (d.response !== undefined) f.response = d.response;
+    // No new request silently becomes approved work: it must be accepted first.
+    if (d.status && d.status !== 'PENDING' && needsDecision(f)) {
+      throw new AppError(f.decision?.status === 'DECLINED' ? 'You declined this new request, so work on it cannot start.' : 'This is a new request, not in the signed brief. Accept or decline it before starting work.');
+    }
+    if (d.status && d.status !== f.status) { f.status = d.status; log(f, user.name, statusNote(d.status)); }
+    if (d.response !== undefined && d.response !== f.response) { f.response = d.response; if (d.response) log(f, user.name, 'Replied'); }
   });
 }
 

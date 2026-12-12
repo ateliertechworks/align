@@ -1,7 +1,8 @@
 'use client';
 import { MapPin, Maximize2 } from 'lucide-react';
 import { useState } from 'react';
-import { updateFeedbackAction } from '@/app/actions/review';
+import { decideRequestAction, updateFeedbackAction } from '@/app/actions/review';
+import { History, ScopeBadge, ScopeEvidence } from '@/components/shared/scope-note';
 import { imageSrc, Lightbox } from '@/components/shared/lightbox';
 import { Empty } from '@/components/ui/basics';
 import { TextareaAuto } from '@/components/ui/textarea-auto';
@@ -9,9 +10,30 @@ import { useAction } from '@/components/ui/toast';
 import { FEEDBACK_LABEL } from '@/lib/config';
 import { pageName } from '@/lib/url/page-path';
 import { cx, formatDate } from '@/lib/utils';
+import type { DeveloperReview } from '@/services/review';
 import type { FeedbackView } from '@/types';
 
 const options = Object.entries(FEEDBACK_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>);
+/** A new request that is not accepted can only stay Pending. */
+const pendingOnly = Object.entries(FEEDBACK_LABEL).map(([k, l]) => <option key={k} value={k} disabled={k !== 'PENDING'}>{l}</option>);
+
+/** Scope Guard: accept or decline a new request, with a reason the client sees, before work starts. */
+function Decision({ projectId, f }: { projectId: string; f: FeedbackView }) {
+  const { run, busy } = useAction();
+  const [reason, setReason] = useState(f.decision?.reason ?? '');
+  if (f.scope?.verdict !== 'NEW' || f.status !== 'PENDING') return null;
+  const decide = (status: 'ACCEPTED' | 'DECLINED') => run(() => decideRequestAction(projectId, f.id, { status, reason }));
+  return (
+    <div className="mb-1.5" data-testid="decide">
+      <label htmlFor={`d-${f.id}`}>Reason for the client</label>
+      <TextareaAuto id={`d-${f.id}`} value={reason} maxLength={1000} placeholder="e.g. Extra page: 1 more day, $150" onChange={(e) => setReason(e.target.value)} />
+      <div className="row mt-1.5">
+        <button className="btn s" disabled={busy || f.decision?.status === 'ACCEPTED'} onClick={() => decide('ACCEPTED')}>Accept as additional work</button>
+        <button className="btn g s" disabled={busy || !reason.trim() || f.decision?.status === 'DECLINED'} onClick={() => decide('DECLINED')}>Decline</button>
+      </div>
+    </div>
+  );
+}
 interface ItemProps { projectId: string; f: FeedbackView; active: boolean; onShow: (f: FeedbackView) => void }
 
 function FeedbackItem({ projectId, f, active, onShow }: ItemProps) {
@@ -22,8 +44,8 @@ function FeedbackItem({ projectId, f, active, onShow }: ItemProps) {
   return (
     <div className={cx('item', active && 'active')} data-testid="feedback">
       <div className="row sp flex-nowrap"><b>#{f.number} {f.mark ? 'Marked change' : 'General comment'}</b>
-        <div><select className="min-h-8! py-1!" aria-label={`Status of feedback ${f.number}`} value={f.status} disabled={busy}
-          onChange={(e) => { const status = e.target.value; void run(() => updateFeedbackAction(projectId, f.id, { status })); }}>{options}</select></div>
+        <div className="row flex-nowrap gap-1.5"><ScopeBadge f={f} /><select className="min-h-8! py-1!" aria-label={`Status of feedback ${f.number}`} value={f.status} disabled={busy}
+          onChange={(e) => { const status = e.target.value; void run(() => updateFeedbackAction(projectId, f.id, { status })); }}>{f.needsDecision ? pendingOnly : options}</select></div>
       </div>
       <div className="sm text-mut break-words">{formatDate(f.createdAt)}{f.mark && ` · Page: ${f.mark.pagePath ? pageName(f.mark.pagePath) : 'client’s own screenshot'}`}</div>
       {f.imageId && (
@@ -37,17 +59,20 @@ function FeedbackItem({ projectId, f, active, onShow }: ItemProps) {
         </div>
       )}
       <p className="my-1.5 whitespace-pre-wrap">{f.text}</p>
+      <ScopeEvidence f={f} />
+      <Decision projectId={projectId} f={f} />
       <label htmlFor={`r-${f.id}`}>Your response</label>
       <div className="row flex-nowrap">
         <TextareaAuto id={`r-${f.id}`} value={response} maxLength={4000} placeholder="Reply to the client" onChange={(e) => setDraft(e.target.value)} />
         <button className="btn s" disabled={busy} onClick={async () => { if ((await run(() => updateFeedbackAction(projectId, f.id, { response }))).ok) setDraft(null); }}>Save</button>
       </div>
+      <History f={f} />
       {big && f.imageId && <Lightbox src={imageSrc(f.imageId)} alt={alt} onClose={() => setBig(false)} />}
     </div>
   );
 }
 
-export function FeedbackManager({ list, activeId, ...p }: { projectId: string; list: FeedbackView[]; activeId?: string; onShow: (f: FeedbackView) => void }) {
+export function FeedbackManager({ list, activeId, signature: sig, ...p }: { projectId: string; list: FeedbackView[]; activeId?: string; signature?: DeveloperReview['signature']; onShow: (f: FeedbackView) => void }) {
   const [filter, setFilter] = useState('');
   const shown = list.filter((f) => !filter || f.status === filter);
   return (
@@ -55,6 +80,12 @@ export function FeedbackManager({ list, activeId, ...p }: { projectId: string; l
       <div className="row sp mb-2.5"><h2>Feedback</h2>
         <div><select className="min-h-8! py-1!" aria-label="Filter feedback" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">All</option>{options}</select></div>
       </div>
+      {sig && (
+        <p className="hint mb-2.5" data-testid="baseline">
+          {sig.signed ? <>Requests are checked against brief version {sig.signed.version}, signed by {sig.signed.signedBy} on {formatDate(sig.signed.signedAt)}.{sig.changed && ' You changed the brief since: the client must sign the update before it counts.'}</>
+            : 'The client has not signed the brief yet, so requests are not checked against it.'}
+        </p>
+      )}
       {shown.length ? <div className="stack gap-2">{shown.map((f) => <FeedbackItem key={f.id} f={f} active={f.id === activeId} {...p} />)}</div>
         : <Empty title="No feedback">Client feedback will appear here.</Empty>}
     </section>

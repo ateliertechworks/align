@@ -88,6 +88,17 @@ The AI proposes, plain code decides. `src/lib/ai/evidence.ts` checks every resul
 | `src/lib/analysis/reply.ts` | Puts the client's answers into the brief |
 | `src/services/` | Projects, accounts, review; every access check is here |
 
+## Scope Guard
+
+The client signs the brief inside Align (Project brief card on their review page). The signed copy is stored apart from the working brief and never changes; signing an updated brief adds version 2, 3 and so on, and older versions are kept.
+
+Every change request sent after that is compared with the latest signed version (`src/lib/scope/match.ts`, plain code, no AI):
+
+- **In the brief**: one agreed line covers it. That exact line is shown as evidence. A change to something agreed counts when it names it or was marked on its page; a request to *add* something counts only when every word of the thing asked for is in one agreed line. Budgets, dates, duties, "Unresolved" and the overview are never evidence.
+- **New request**: nothing covers it, or a line rules it out ("No blog", shown as evidence). It is additional scope: the developer accepts or declines it with a reason the client sees, and the server refuses to set it In progress or Completed until it is accepted.
+
+Each request keeps a history (sent, checked, decision, status changes, replies). Requests sent before any signature are not checked. Code: `src/services/scope.ts`; tests: `tests/unit/scope.test.ts`, the `scope guard` block in `tests/integration/workflow.test.ts`, and `tests/e2e/scope.spec.ts`.
+
 ## Accuracy
 
 `tests/accuracy/cases.ts` holds 40 requests with the labels a careful person would give them. They were written for this project and are not messages from real clients. These are the scores of the **basic rules**:

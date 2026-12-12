@@ -52,7 +52,7 @@ export function DeveloperReviewBoard({ review: r, appOrigin, change }: { review:
             // eslint-disable-next-line @next/next/no-img-element -- private, authorised image
             cover={shown?.photo && shown.f.imageId ? <div className="photo grid"><img className="m-auto max-h-full max-w-full" src={imageSrc(shown.f.imageId)} alt={`Change ${shown.f.number}`} /></div> : null} />
         ) : <div className="pane"><Empty title="Nothing to review yet">Create a prototype or enter a deployed address above.</Empty></div>}
-        <div className="stack"><InviteCard review={r} /><FeedbackManager projectId={r.projectId} list={r.feedback} activeId={shown?.f.id} onShow={show} /></div>
+        <div className="stack"><InviteCard review={r} /><FeedbackManager projectId={r.projectId} list={r.feedback} signature={r.signature} activeId={shown?.f.id} onShow={show} /></div>
       </div>
     </>
   );
