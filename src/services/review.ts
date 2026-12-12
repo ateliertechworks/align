@@ -10,6 +10,7 @@ import { parsePublicUrl } from '@/lib/url/public-url';
 import { feedbackSchema, feedbackUpdateSchema } from '@/lib/validation';
 import type { FeedbackView, SessionUser } from '@/types';
 import { assertEditable, getProject, imageKey, isLocked, linkProject, projectsOf, readProject, updateProjectDoc, type Project } from './repo';
+import { acceptanceView, approvalGate, isAccepted } from './proof';
 import { checkScope, log, needsDecision, scopeNote, signatureOf, statusNote } from './scope';
 
 /* ---- What the two review screens show ---- */
@@ -28,7 +29,7 @@ function isElsewhere(p: Project, f: Project['feedback'][number]) {
 const feedbackOf = (p: Project): FeedbackView[] =>
   p.feedback.map((f, i) => ({
     id: f.id, number: p.feedback.length - i, text: f.text, status: f.status, createdAt: f.createdAt, mark: f.mark, imageId: f.imageId, response: f.response, elsewhere: isElsewhere(p, f),
-    scope: f.scope ?? null, decision: f.decision ?? null, needsDecision: needsDecision(f), history: f.history ?? [],
+    scope: f.scope ?? null, decision: f.decision ?? null, needsDecision: needsDecision(f), ...acceptanceView(f), history: f.history ?? [],
   }));
 
 export async function developerReview(id: string, user: SessionUser, origin: string) {
@@ -37,7 +38,7 @@ export async function developerReview(id: string, user: SessionUser, origin: str
     projectId: id, status: p.status, locked: isLocked(p), client: { name: p.clientName, email: p.clientEmail }, joined: p.members.length > 0,
     deployment: site(p, origin), inviteExpiresAt: p.invite && new Date(p.invite.expiresAt) > new Date() ? p.invite.expiresAt : null,
     approval: p.approval, feedback: feedbackOf(p), analyzed: p.analyzed, signature: signatureOf(p),
-    prototype: isPrototype(p) ? { style: p.prototype!.style, outdated: p.prototype!.briefVersion !== p.versions.brief } : null,
+    gate: approvalGate(p), prototype: isPrototype(p) ? { style: p.prototype!.style, outdated: p.prototype!.briefVersion !== p.versions.brief } : null,
   };
 }
 export type DeveloperReview = Awaited<ReturnType<typeof developerReview>>;
@@ -46,11 +47,31 @@ export async function clientProject(id: string, user: SessionUser, origin: strin
   const p = await getProject(id, user, 'CLIENT');
   return {
     projectId: id, title: p.title, status: p.status, developerName: p.developerName, deployment: site(p, origin), isPrototype: isPrototype(p),
-    brief: p.brief, approval: p.approval, feedback: feedbackOf(p), signature: signatureOf(p),
+    brief: p.brief, approval: p.approval, feedback: feedbackOf(p), signature: signatureOf(p), gate: approvalGate(p),
   };
 }
 export type ClientProject = Awaited<ReturnType<typeof clientProject>>;
-export const clientProjects = projectsOf;
+
+/** What the client can do next in a project. `mine` is false while the developer has to act first. */
+function clientTask(p: Project): { text: string; button: string; mine: boolean } {
+  const gate = approvalGate(p), many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
+  const toCheck = p.feedback.filter((f) => { const a = acceptanceView(f); return a.acceptance === 'REVIEW' && (a.proof || f.decision?.status === 'DECLINED'); }).length;
+  if (p.status === 'COMPLETED') return { text: 'Finished. You approved this project.', button: 'View project', mine: false };
+  if (toCheck) return { text: `${many(toCheck, 'change is', 'changes are')} ready for you to check`, button: 'Check changes', mine: true };
+  if (p.status === 'READY_FOR_APPROVAL' && !gate.open.length) return { text: 'Ready for your final approval', button: 'Review and approve', mine: true };
+  if (gate.open.length) return { text: `Your developer is working on ${many(gate.open.length, 'change', 'changes')}`, button: 'Open project', mine: false };
+  if (signatureOf(p).canSign) return { text: 'The project brief is ready to read and sign', button: 'Read the brief', mine: true };
+  if (!p.deployment) return { text: 'Your developer is preparing the website', button: 'Open project', mine: false };
+  return { text: 'Look at the website and mark what should change', button: 'Open project', mine: true };
+}
+/** The client's projects. Those waiting for the client come first, finished ones last. */
+export async function clientProjects(user: SessionUser) {
+  const rank = (r: { mine: boolean; status: string }) => (r.status === 'COMPLETED' ? 2 : r.mine ? 0 : 1);
+  return (await projectsOf(user)).map((p) => {
+    const { total, accepted } = approvalGate(p);
+    return { id: p.id, title: p.title, category: p.category, status: p.status, developerName: p.developerName, updatedAt: p.updatedAt, total, accepted, ...clientTask(p) };
+  }).sort((a, b) => rank(a) - rank(b));
+}
 
 /* ---- Website ---- */
 
@@ -190,7 +211,7 @@ export async function submitFeedback(id: string, user: SessionUser, input: unkno
 export async function updateFeedback(id: string, feedbackId: string, user: SessionUser, input: unknown) {
   const d = feedbackUpdateSchema.parse(input);
   await getProject(id, user, 'DEVELOPER');
-  await updateProjectDoc(id, user, (p) => {
+  return updateProjectDoc(id, user, (p) => {
     if (p.archived) assertEditable(p);
     const f = p.feedback.find((x) => x.id === feedbackId);
     if (!f) throw new NotFoundError();
@@ -198,8 +219,10 @@ export async function updateFeedback(id: string, feedbackId: string, user: Sessi
     if (d.status && d.status !== 'PENDING' && needsDecision(f)) {
       throw new AppError(f.decision?.status === 'DECLINED' ? 'You declined this new request, so work on it cannot start.' : 'This is a new request, not in the signed brief. Accept or decline it before starting work.');
     }
-    if (d.status && d.status !== f.status) { f.status = d.status; log(f, user.name, statusNote(d.status)); }
+    if (d.status && d.status !== f.status && isAccepted(f)) throw new AppError('The client accepted this change. Only the client can reopen it.');
+    if (d.status && d.status !== f.status) { f.status = d.status; if (d.status === 'COMPLETED') f.review = null; log(f, user.name, statusNote(d.status)); }
     if (d.response !== undefined && d.response !== f.response) { f.response = d.response; if (d.response) log(f, user.name, 'Replied'); }
+    return { needsPhoto: d.status === 'COMPLETED' && !!f.mark && !acceptanceView(f).proof };
   });
 }
 
@@ -229,6 +252,8 @@ export async function approveProject(id: string, user: SessionUser) {
   await getProject(id, user, 'CLIENT');
   await updateProjectDoc(id, user, (p) => {
     if (p.status !== 'READY_FOR_APPROVAL') throw new AppError('This project is not ready for approval.');
+    const { open } = approvalGate(p);
+    if (open.length) throw new AppError(`Accept every marked change first. Still open: ${open.map((n) => `#${n}`).join(', ')}.`);
     p.status = 'COMPLETED';
     p.approval = { by: user.name, at: new Date().toISOString() };
     p.invite = null;

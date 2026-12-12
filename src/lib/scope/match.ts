@@ -1,3 +1,4 @@
+import { requestInEnglish } from '@/lib/analysis/tamil';
 import { REJECTED } from '@/lib/analysis/wording';
 import { pageName } from '@/lib/url/page-path';
 import { lines } from '@/lib/utils';
@@ -49,7 +50,7 @@ function stem(w: string) {
 /** The words that carry meaning, in a form that matches across plurals and synonyms. */
 export function terms(text: string): string[] {
   const out: string[] = [];
-  for (const raw of text.toLowerCase().replace(/['’]s\b/g, '').split(/[^\p{L}\p{N}]+/u)) {
+  for (const raw of text.toLowerCase().replace(/['’]s\b/g, '').split(/[^\p{L}\p{M}\p{N}]+/u)) {
     if (raw.length < 2 || /^\d+$/.test(raw) || STOP.has(raw)) continue;
     const w = SAME[raw] ?? SAME[stem(raw)] ?? stem(raw);
     if (!STOP.has(w) && !out.includes(w)) out.push(w);
@@ -87,7 +88,9 @@ type Verdict = Omit<ScopeCheck, 'signedVersion'>;
  * - A request to change something agreed (a page, a feature) is In the brief when it names it, or was marked on its page.
  * - A line that rules something out ("No blog") makes the request a New request, with that line as evidence.
  */
-export function classifyRequest(text: string, pagePath: string | null, brief: Brief): Verdict {
+export function classifyRequest(request: string, pagePath: string | null, brief: Brief): Verdict {
+  // The signed brief is in English. A request in Tamil or Tanglish is compared by its English meaning.
+  const text = requestInEnglish(request);
   const list = candidates(brief), said = terms(text), adding = ADDING.test(text);
   const page = pagePath ? terms(pageName(pagePath).replace(/\.\w+$|\/index$/g, '').replace(/[/_-]+/g, ' ')) : [];
   const hits = (c: Candidate, words: string[]) => words.filter((w) => c.words.includes(w)).length;

@@ -67,6 +67,7 @@ export async function decideRequest(id: string, feedbackId: string, user: Sessio
     if (f.scope?.verdict !== 'NEW') throw new AppError('This request is covered by the signed brief and needs no decision.');
     if (f.status !== 'PENDING') throw new AppError('Work on this request has already started. Set it back to Pending to change the decision.');
     f.decision = { status: d.status, reason: d.reason, by: user.name, at: new Date().toISOString() };
+    f.review = null; // What the client said about the earlier decision no longer counts.
     log(f, user.name, `${d.status === 'ACCEPTED' ? 'Accepted' : 'Declined'} as additional work${d.reason ? `: ${d.reason}` : ''}`);
   });
 }

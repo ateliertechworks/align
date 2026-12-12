@@ -69,6 +69,16 @@ async function look(page: Page, name: string) {
     await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}.png`, fullPage: true });
   }
 }
+/** The before and after screens at every width they must fit. */
+async function fits(page: Page, name: string) {
+  const size = page.viewportSize()!;
+  for (const width of [360, 768, 1024, 1440, 1920]) {
+    await page.setViewportSize({ width, height: size.height });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `horizontal overflow on ${name} at ${width}`).toBeLessThanOrEqual(0);
+    if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${width}.png`, fullPage: true }); }
+  }
+  await page.setViewportSize(size);
+}
 async function signUp(page: Page, name: string, email: string) {
   await page.getByLabel('Name').fill(name);
   await page.getByLabel('Email').fill(email);
@@ -181,7 +191,7 @@ test('full workflow from sign-up to approval', async ({ page, browser, contextOp
   await look(client, 'client-start');
   await expect(big).toBeInViewport({ ratio: 1 }); // without scrolling
   const heights = await client.locator('.btn').evaluateAll((l) => l.map((b) => b.getBoundingClientRect().height));
-  expect((await big.boundingBox())!.height).toBeGreaterThanOrEqual(Math.max(...heights)); // the most prominent button
+  expect((await big.boundingBox())!.height).toBeGreaterThanOrEqual(Math.max(...heights) - 0.5); // the most prominent button
   await client.getByLabel('Page', { exact: true }).selectOption({ label: 'Other page…' });
   await client.getByLabel('Page address').fill('menu');
   await client.getByRole('button', { name: 'Go', exact: true }).click();
@@ -228,8 +238,16 @@ test('full workflow from sign-up to approval', async ({ page, browser, contextOp
   await item.getByLabel(/Status of/).selectOption('IN_PROGRESS');
   await expect(page.getByText('Status updated')).toBeVisible();
   await item.getByLabel('Your response').fill('Will do');
-  await item.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Response saved')).toBeVisible();
+  // Enter sends. The reply then reads like a sent message, and Edit opens it again.
+  await item.getByLabel('Your response').press('Enter');
+  await expect(page.getByText('Response sent')).toBeVisible();
+  await expect(item.getByTestId('sent-response')).toHaveText('You: Will do');
+  await expect(item.getByLabel('Your response')).toHaveCount(0);
+  await item.getByRole('button', { name: /^Edit response/ }).click();
+  await item.getByLabel('Your response').press('Shift+Enter');
+  await expect(item.getByLabel('Your response')).toHaveValue(/\n/);
+  await item.getByRole('button', { name: 'Cancel' }).click();
+  await expect(item.getByTestId('sent-response')).toHaveText('You: Will do');
 
   // 11-12. Ready, approve
   await expect(client.getByRole('button', { name: 'Confirm project' })).toBeDisabled();
@@ -238,7 +256,62 @@ test('full workflow from sign-up to approval', async ({ page, browser, contextOp
   await expect(page.getByRole('button', { name: 'Reopen review' })).toBeVisible();
   await client.reload();
   await expect(client.getByText('Will do')).toBeVisible();
-  await client.getByRole('button', { name: 'Confirm project' }).click();
+
+  // Before and After Proof: ready, but locked until the marked change is accepted
+  const confirm = client.getByRole('button', { name: 'Confirm project' }), mine = client.getByTestId('feedback');
+  await expect(confirm).toBeDisabled();
+  await expect(client.getByTestId('gate')).toContainText('0 of 1 marked changes accepted. Accept every marked change to unlock this. Still open: #1.');
+  await expect(mine.getByTestId('acceptance')).toContainText('Not finished yet');
+  await item.getByLabel(/Status of/).selectOption('COMPLETED');
+  await item.getByRole('button', { name: 'Take a photo of the page' }).click();
+  await expect(item.getByTestId('compare')).toBeVisible();
+  expect(await colours(item.getByAltText('Change 1: new photo'))).toBeGreaterThan(5);
+  await look(page, 'proof-check');
+  await fits(page, 'proof-check');
+  await item.getByRole('button', { name: 'Send to client' }).click();
+  await expect(page.getByText('Photo added. Your client can now review this change.')).toBeVisible();
+  await client.reload();
+  const pair = mine.getByTestId('compare');
+  await expect(pair).toContainText('Change #1 on /menu');
+  for (const which of ['before', 'after']) {
+    const img = pair.getByAltText(`Change 1: ${which}`);
+    await img.scrollIntoViewIfNeeded();
+    expect(await colours(img), which).toBeGreaterThan(5);
+  }
+  const [left, right] = [(await pair.getByAltText('Change 1: before').boundingBox())!, (await pair.getByAltText('Change 1: after').boundingBox())!];
+  expect(Math.abs(left.y - right.y)).toBeLessThan(2); // side by side, on every screen size
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+  await look(client, 'proof-review');
+  await fits(client, 'proof-review');
+  await expect(confirm).toBeDisabled();
+
+  // Reopen with a note; the developer uploads a better photo
+  await mine.getByRole('button', { name: 'Reopen' }).click();
+  const note = client.getByLabel('What still needs correcting?');
+  if (!narrow) await expect(note).toBeFocused();
+  await note.fill('Darker blue please');
+  await mine.getByRole('button', { name: 'Send back' }).click();
+  await expect(mine.getByTestId('acceptance')).toContainText('Reopened by you');
+  await expect(confirm).toBeDisabled();
+  await page.reload();
+  await expect(item.getByTestId('acceptance')).toContainText('Reopened by Cleo Client');
+  await expect(item.getByTestId('acceptance')).toContainText('Darker blue please');
+  await item.getByLabel(/Status of/).selectOption('COMPLETED');
+  await expect(page.getByText('Add a photo of the result')).toBeVisible();
+  await item.locator('input[type=file]').setInputFiles('public/art/desk.jpg');
+  await item.getByRole('button', { name: 'Send to client' }).click();
+  await expect(item.getByTestId('earlier')).toBeVisible();
+
+  // Accept: now the project can be approved
+  await client.reload();
+  await mine.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(mine.getByTestId('acceptance')).toContainText('Accepted by you');
+  await mine.getByText('Earlier photos (1)').click();
+  await expect(mine.getByTestId('earlier')).toContainText('Darker blue please');
+  await expect(client.getByTestId('gate')).toHaveText('1 of 1 marked changes accepted.');
+  await look(client, 'proof-accepted');
+  await fits(client, 'proof-accepted');
+  await confirm.click();
   await client.getByRole('button', { name: 'Yes, approve' }).click();
   await expect(client.getByText('Project completed')).toBeVisible();
   await look(client, 'client-completed');

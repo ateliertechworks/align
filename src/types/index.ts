@@ -8,6 +8,11 @@ export type MarkShape = 'CIRCLE' | 'BOX';
 /** Scope Guard: is a change request covered by the brief the client signed? */
 export type ScopeVerdict = 'IN_BRIEF' | 'NEW';
 export type ScopeDecisionStatus = 'ACCEPTED' | 'DECLINED';
+/** Before and After Proof: where one marked change stands with the client. */
+export type Acceptance = 'WAITING' | 'REVIEW' | 'ACCEPTED' | 'REOPENED';
+export type ChangeDecisionStatus = 'ACCEPTED' | 'REOPENED';
+/** Taken from the website by the app, or chosen by the developer. */
+export type ProofSource = 'CAPTURE' | 'UPLOAD';
 
 export type ActionResult<T = undefined> =
   | { ok: true; data: T; message?: string }
@@ -40,7 +45,7 @@ export interface Requirement {
 }
 export type Priority = 'high' | 'medium' | 'low';
 /** Priority is missing on questions the developer added by hand. */
-export interface Question { id: string; question: string; requirementId: string | null; priority?: Priority }
+export interface Question { id: string; question: string; requirementId: string | null; priority?: Priority; /** The same question in English, when it is written in the client's language. */ english?: string }
 export interface ChecklistItem { id: string; title: string; done: boolean; auto: boolean }
 
 export interface AnalyzerState {
@@ -97,6 +102,10 @@ export interface ScopeCheck {
   signedVersion: number;
 }
 export interface ScopeDecision { status: ScopeDecisionStatus; reason: string; by: string; at: string }
+/** The client's answer to one finished change. */
+export interface ChangeDecision { status: ChangeDecisionStatus; note: string; by: string; at: string }
+/** An updated photo of a marked change. Photos are only ever added, so every round stays visible. */
+export interface ChangeProof { round: number; imageId: string; source: ProofSource; by: string; at: string; decision: ChangeDecision | null }
 export interface HistoryEntry { at: string; by: string; text: string }
 
 export interface FeedbackView {
@@ -115,5 +124,13 @@ export interface FeedbackView {
   decision: ScopeDecision | null;
   /** A new request that nobody has accepted yet: work on it may not start. */
   needsDecision: boolean;
+  /** null for general comments: only marked changes are accepted one by one. */
+  acceptance: Acceptance | null;
+  /** The client's latest answer. null while the change waits for one. */
+  review: ChangeDecision | null;
+  /** The updated photo the client has to look at now. null until the developer adds one. */
+  proof: ChangeProof | null;
+  /** Every updated photo so far, oldest first. The original photo is `imageId` and never changes. */
+  proofs: ChangeProof[];
   history: HistoryEntry[];
 }

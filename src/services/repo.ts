@@ -1,7 +1,7 @@
 import { AppError, NotFoundError } from '@/lib/errors';
 import type { Prototype } from '@/lib/prototype/spec';
 import { store } from '@/lib/store';
-import type { AnalyzerState, EmbedStatus, FeedbackStatus, HistoryEntry, Mark, ProjectStatus, ScopeCheck, ScopeDecision, SessionUser, SignedBrief, SitePage } from '@/types';
+import type { AnalyzerState, ChangeDecision, ChangeProof, EmbedStatus, FeedbackStatus, HistoryEntry, Mark, ProjectStatus, ScopeCheck, ScopeDecision, SessionUser, SignedBrief, SitePage } from '@/types';
 
 export interface FeedbackDoc {
   id: string; authorId: string; text: string; status: FeedbackStatus; createdAt: string; mark: Mark | null; imageId: string | null; response: string;
@@ -11,6 +11,9 @@ export interface FeedbackDoc {
   scope?: ScopeCheck | null;
   decision?: ScopeDecision | null;
   history?: HistoryEntry[];
+  /** Before and After Proof. Missing on changes nobody finished yet. */
+  proofs?: ChangeProof[];
+  review?: ChangeDecision | null;
 }
 /** One project is one JSON document. Photos are stored separately. */
 export interface Project extends Omit<AnalyzerState, 'projectId' | 'locked'> {
@@ -36,6 +39,8 @@ const indexKey = (userId: string) => `projects:${userId}`;
 export const linkProject = (userId: string, id: string) => store().sadd(indexKey(userId), id);
 export const prototypeKey = (token: string) => `prototype:${token}`;
 export const imageKey = (id: string) => `image:${id}`;
+/** Every photo of a project: the originals and all updated ones. */
+export const photosOf = (list: FeedbackDoc[]) => list.flatMap((f) => [...(f.imageId ? [f.imageId] : []), ...(f.proofs ?? []).map((x) => x.imageId)]);
 
 /** Every project access goes through this check. "Not yours" looks the same as "does not exist". */
 function canOpen(p: Project, user: SessionUser) {
@@ -89,5 +94,5 @@ export async function projectsOf(user: SessionUser): Promise<Project[]> {
 
 export async function deleteProject(p: Project) {
   await Promise.all([p.developerId, ...p.members].map((u) => store().srem(indexKey(u), p.id)));
-  await store().del(projectKey(p.id), ...(p.prototype ? [prototypeKey(p.prototype.token)] : []), ...p.feedback.flatMap((f) => (f.imageId ? [imageKey(f.imageId)] : [])));
+  await store().del(projectKey(p.id), ...(p.prototype ? [prototypeKey(p.prototype.token)] : []), ...photosOf(p.feedback).map(imageKey));
 }

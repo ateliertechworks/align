@@ -1,4 +1,4 @@
-export const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 export const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 /** Not a secret. Used for client-side row ids (crypto.randomUUID needs https). */

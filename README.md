@@ -99,6 +99,27 @@ Every change request sent after that is compared with the latest signed version 
 
 Each request keeps a history (sent, checked, decision, status changes, replies). Requests sent before any signature are not checked. Code: `src/services/scope.ts`; tests: `tests/unit/scope.test.ts`, the `scope guard` block in `tests/integration/workflow.test.ts`, and `tests/e2e/scope.spec.ts`.
 
+## Before and After Proof
+
+The photo of a marked change is kept as it was sent. When the developer marks the change Completed, the app takes a new photo of the same page, size and area, or the developer uploads one. Both see the two pictures side by side, with the number and place of the change.
+
+- The client answers every marked change on its own: **Accept** or **Reopen** (with a note). A reopened change goes back to the developer and needs a new photo.
+- **Final approval is locked** until every marked change is accepted. The server checks this too, not only the button. A request the developer declined also needs the client's Accept ("left out").
+- Nothing is replaced: the original photo, every updated photo and every answer stay in the history of the change.
+
+Code: `src/services/proof.ts`, `src/components/shared/proof.tsx`; tests: `tests/integration/proof.test.ts` and the full workflow in `tests/e2e`.
+
+## Tamil and Tanglish requests
+
+Clients can write in Tamil (`வலைப்பூ வேண்டாம்`) or in Tamil typed with English letters (`blog vendam`), also mixed with English.
+
+- **Quotes** stay in the client's exact words.
+- **Questions and the draft message** are written in the same language. The developer sees the English version beside every question.
+- **The brief, checklist and export** are in English. Answers in Tamil are translated into the brief too, and Scope Guard compares Tamil change requests with the signed English brief.
+- A word that is not in the list is shown in quotes, or becomes a question. It is never guessed.
+
+`src/lib/analysis/tamil.ts` holds the word list and the grammar (the verb comes last, endings instead of small words), so this also works without an AI and offline. The evidence check reads the quote through the same list, so an AI translation that adds a name or a number is replaced by what the quote says. `src/lib/analysis/talk.ts` holds the questions.
+
 ## Accuracy
 
 `tests/accuracy/cases.ts` holds 40 requests with the labels a careful person would give them. They were written for this project and are not messages from real clients. These are the scores of the **basic rules**:
@@ -113,6 +134,23 @@ Each request keeps a history (sent, checked, decision, status changes, replies).
 
 ```bash
 ACCURACY_AI=1 GEMINI_API_KEY=... npx vitest run tests/accuracy --reporter=verbose
+```
+
+### Tamil and Tanglish: 30 labelled messages
+
+15 tuning messages and 15 fresh ones, written after the rules (`tests/accuracy/tamil-cases.ts`). Scores of the **basic rules**:
+
+| Set | First run | Now |
+| --- | --- | --- |
+| Fresh: 15 messages | **188 of 195 checks (96%)** | 195 of 195, after fixing the errors it showed |
+| Tuning: 15 messages | used while writing the rules | 207 of 207 |
+
+On that first run 57 of 59 wishes, 5 of 7 limits and 7 of 9 unclear points were right, and one doubtful wish was wrongly confirmed. All 15 messages kept exact quotes, questions in the client's language and an English brief.
+
+Read these numbers with care: the messages and the rules have the same author, they are not from real clients, and no native speaker outside the project has checked the labels yet. Real messages will score lower. The AI has not been scored on them. Every message with its result: [docs/tamil-accuracy.md](docs/tamil-accuracy.md).
+
+```bash
+TAMIL_REPORT=docs/tamil-accuracy.md npx vitest run tests/accuracy/tamil.test.ts
 ```
 
 ## Main decisions, and what changed since the Round 1 plan
@@ -132,13 +170,15 @@ ACCURACY_AI=1 GEMINI_API_KEY=... npx vitest run tests/accuracy --reporter=verbos
 
 ## Known limits
 
-- The basic rules read English and the most common sentence patterns. Other languages need the AI.
+- The basic rules read English, Tamil and Tanglish, and the most common sentence patterns. Other languages need the AI.
+- The Tamil word list is limited, and Tanglish has no fixed spelling. Unknown words stay in the client's own words.
+- An uploaded "after" photo is shown as it is. The app cannot prove that it shows the same page.
 - The evidence check compares words, not meaning. When the AI rewords freely, the client's own words are shown instead.
 - Only contradictions about page count, budget, deadline and known pages or features are found.
 - In a pasted chat, the developer's own messages are read like the client's.
 - AI results can be wrong. Read the brief before sending it.
 
-**Next:** score the AI on the same requests, test with freelancers, support more languages in the basic rules.
+**Next:** score the AI on the same requests, test with freelancers, have Tamil speakers label real messages, support more languages in the basic rules.
 
 ## To be filled in by the team
 

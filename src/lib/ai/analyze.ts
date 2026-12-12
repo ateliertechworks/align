@@ -1,6 +1,7 @@
 import type { ZodType } from 'zod';
 import { validateAnalysis, type Analysis } from './evidence';
-import { ANALYSIS_PROMPT, REPLY_PROMPT } from './prompts';
+import { analysisPrompt, replyPrompt } from './prompts';
+import { languageOf } from '../analysis/tamil';
 import { providers, type AiProvider } from './provider';
 import { ruleAnalysis } from './rules';
 import { analysisSchema, replySchema, type RawReply } from './schema';
@@ -24,7 +25,7 @@ export async function askJson<T>(system: string, input: unknown, schema: ZodType
 }
 
 export async function analyzeRequest(text: string): Promise<{ analysis: Analysis; by: string }> {
-  const ai = await askJson(ANALYSIS_PROMPT, { clientRequest: text }, analysisSchema);
+  const ai = await askJson(analysisPrompt(languageOf(text)), { clientRequest: text }, analysisSchema);
   return { analysis: validateAnalysis(ai?.data ?? ruleAnalysis(text), text), by: ai?.by ?? 'rules' };
 }
 
@@ -33,5 +34,5 @@ export async function analyzeReply(input: {
   answers: { question: string; answer: string }[];
   openItems: { id: string; kind: string; text: string; question: string | null }[];
 }): Promise<RawReply | null> {
-  return (await askJson(REPLY_PROMPT, input, replySchema))?.data ?? null;
+  return (await askJson(replyPrompt(languageOf(input.answers.map((a) => a.answer).join('\n'))), input, replySchema))?.data ?? null;
 }

@@ -35,7 +35,7 @@ export function Workbench({ heading: Heading = 'h2' }: { heading?: 'h2' | 'h3' }
     const marks = [...a.confirmed.map((x, i) => ({ id: `c${i}`, kind: 'CONFIRMED' as const, evidence: x.evidence })), ...a.unclear.map((x, i) => ({ id: `u${i}`, kind: 'UNCLEAR' as const, evidence: x.evidence }))];
     return {
       parts: segments(late, marks), missing: empty ? [] : a.missing, count: { ok: a.confirmed.length, warn: a.unclear.length, bad: empty ? 0 : a.missing.length },
-      questions: empty ? [] : byPriority(uniqueBy([...a.unclear, ...a.missing].map((x) => ({ question: x.question, priority: priorityOf(`${x.text} ${x.question}`) })), (q) => key(q.question))),
+      questions: empty ? [] : byPriority(uniqueBy([...a.unclear, ...a.missing].map((x) => ({ question: x.question, priority: priorityOf(`${x.text} ${a.english[x.question] ?? x.question}`) })), (q) => key(q.question))),
     };
   }, [late]);
 

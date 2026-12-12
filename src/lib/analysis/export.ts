@@ -14,7 +14,7 @@ export const checklistText = (l: ChecklistItem[], open: string[] = []) => [
 /** One Markdown file with everything both sides agreed on, and everything still open. */
 export function briefMarkdown(p: { title: string; client: string; request: string; brief: Brief; checklist: ChecklistItem[]; awaiting: string[]; questions: Question[] }) {
   const list = (s: string) => lines(s).map((l) => `- ${l}`).join('\n') || `_${TBC}_`;
-  const open = p.questions.filter((q) => q.question.trim()).map((q, i) => `${i + 1}. ${q.question.trim()}`).join('\n');
+  const open = p.questions.filter((q) => q.question.trim()).map((q, i) => `${i + 1}. ${q.english ?? q.question.trim()}`).join('\n');
   return [
     `# ${p.title}`, `Client: ${p.client}`,
     '## Original request', p.request.trim().split('\n').map((l) => `> ${l}`).join('\n'),

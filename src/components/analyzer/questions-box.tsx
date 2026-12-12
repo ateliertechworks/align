@@ -30,9 +30,10 @@ export function QuestionsBox({ value, disabled, onChange, build }: Props) {
             <div key={q.id} className="qrow">
               <span className="sm text-mut w-5 flex-none">{i + 1}</span><span className={`prio ${q.priority ?? priorityOf(q.question)}`}>{q.priority ?? priorityOf(q.question)}</span>
               <TextareaAuto single aria-label={`Question ${i + 1}`} placeholder="Write a question" value={q.question} readOnly={disabled} maxLength={1000}
-                onChange={(e) => { const question = e.target.value; setItems((l) => l.map((x) => (x.id === q.id ? { ...x, question } : x))); }} />
+                onChange={(e) => { const question = e.target.value; setItems((l) => l.map((x) => (x.id === q.id ? { ...x, question, english: undefined } : x))); }} />
               <CopyButton text={() => q.question} label={`Copy question ${i + 1}`} />
               <button className="btn g s icon" aria-label={`Delete question ${i + 1}`} disabled={disabled} onClick={() => setItems((l) => l.filter((x) => x.id !== q.id))}><X size={15} aria-hidden /></button>
+              {q.english && <p className="sm text-mut order-2 basis-full">In English: {q.english}</p>}
             </div>
           ))}
         </div>

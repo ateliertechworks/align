@@ -37,11 +37,12 @@ export function setAnalysis(p: Project, a: Analysis, by: string) {
     ...a.unclear.map((x) => ({ ...base, id: createId(), kind: 'UNCLEAR' as const, text: x.text, evidence: x.evidence, explanation: x.explanation, suggestedQuestion: x.question })),
     ...a.missing.map((x) => ({ ...base, id: createId(), kind: 'MISSING' as const, text: x.text, explanation: x.explanation, suggestedQuestion: x.question })),
   ];
+  const english = (question: string) => (a.english[question] ? { english: a.english[question] } : {});
   const generated = new Set(p.requirements.map((r) => key(r.text)));
   p.requirements = reqs;
   p.questions = byPriority(uniqueBy<Question>([
-    ...reqs.flatMap((r) => (r.suggestedQuestion ? [{ id: createId(), question: r.suggestedQuestion, requirementId: r.id, priority: priorityOf(`${r.text} ${r.suggestedQuestion}`) }] : [])),
-    ...a.extraQuestions.slice(0, 5).map((question) => ({ id: createId(), question, requirementId: null, priority: priorityOf(question) })),
+    ...reqs.flatMap((r) => (r.suggestedQuestion ? [{ id: createId(), question: r.suggestedQuestion, requirementId: r.id, priority: priorityOf(`${r.text} ${a.english[r.suggestedQuestion] ?? r.suggestedQuestion}`), ...english(r.suggestedQuestion) }] : [])),
+    ...a.extraQuestions.slice(0, 5).map((question) => ({ id: createId(), question, requirementId: null, priority: priorityOf(a.english[question] ?? question), ...english(question) })),
   ], (q) => key(q.question))).slice(0, 100);
   const list = (s: string[]) => s.join('\n');
   /** Lines the developer wrote stay. Lines that came from the earlier analysis do not, because the request may have changed. */
@@ -133,7 +134,11 @@ export async function saveQuestions(id: string, user: SessionUser, input: unknow
   const { items, draftMessage, draftAuto } = questionsSchema.parse(input);
   return saveSection(id, user, 'questions', v, (p) => {
     const old = new Map(p.questions.map((q) => [q.id, q]));
-    p.questions = uniqueBy(items, (i) => i.id).map((x) => ({ ...x, requirementId: old.get(x.id)?.requirementId ?? null, priority: old.get(x.id)?.priority }));
+    p.questions = uniqueBy(items, (i) => i.id).map((x) => {
+      const was = old.get(x.id);
+      // The English version belongs to the wording it was made for.
+      return { ...x, requirementId: was?.requirementId ?? null, priority: was?.priority, ...(was?.english && was.question === x.question ? { english: was.english } : {}) };
+    });
     Object.assign(p, { draftMessage, draftAuto });
   });
 }

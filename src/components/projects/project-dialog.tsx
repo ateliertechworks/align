@@ -7,6 +7,7 @@ import { Field } from '@/components/ui/field';
 import { useAction } from '@/components/ui/toast';
 import { CATEGORIES } from '@/lib/config';
 import type { ProjectInput } from '@/lib/validation';
+import { enterTo } from '@/components/ui/textarea-auto';
 import type { ProjectRow } from '@/services/projects';
 
 export function ProjectDialog({ project, onClose }: { project?: ProjectRow; onClose: () => void }) {
@@ -28,7 +29,7 @@ export function ProjectDialog({ project, onClose }: { project?: ProjectRow; onCl
         <label htmlFor="pd-cat">Category *</label>
         <select id="pd-cat" name="category" defaultValue={project?.category}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
         <label htmlFor="pd-desc">Short description</label>
-        <textarea id="pd-desc" name="description" rows={2} maxLength={1000} defaultValue={project?.description} />
+        <textarea id="pd-desc" name="description" rows={2} maxLength={1000} defaultValue={project?.description} onKeyDown={(e) => enterTo(() => { if (!busy) e.currentTarget.form?.requestSubmit(); })(e)} />
         <Field label="Client name *" name="clientName" required maxLength={80} defaultValue={project?.clientName} error={errors.clientName} />
         <Field label="Client email *" name="clientEmail" type="email" required defaultValue={project?.clientEmail} error={errors.clientEmail}
           hint={project ? 'Changing the email removes the current client’s access.' : undefined} />

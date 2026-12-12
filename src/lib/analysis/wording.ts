@@ -1,6 +1,11 @@
+import { cutTamil, hasTamil, languageOf, read } from './tamil';
+
 /** How a piece of a client's message is meant. Only `plain` wording can be confirmed as something the client wants. */
 export type Mood = 'plain' | 'negated' | 'tentative' | 'question';
-export interface Clause { start: number; end: number; text: string; mood: Mood }
+/** `en` is set for Tamil and Tanglish only: the meaning of the clause in English, for the patterns in this file. */
+export interface Clause { start: number; end: number; text: string; mood: Mood; en?: string }
+/** The words the English patterns should read. */
+export const meaningOf = (c: Clause) => c.en ?? c.text;
 /** A sentence or chat line. `ignored` lines are chat system notes, or text that tries to instruct the analyser. */
 export interface Statement { start: number; end: number; text: string; ignored: boolean; clauses: Clause[] }
 
@@ -62,16 +67,35 @@ export function clausesOf(text: string, offset = 0): Clause[] {
   return out;
 }
 
+/** The same for a sentence in Tamil or Tanglish, where the verb that says "want" or "do not want" comes last. */
+function tamilClauses(text: string, offset: number): Clause[] {
+  const question = /\?\W*$/.test(text);
+  const parts = cutTamil(text).map(([a, b]) => {
+    const raw = text.slice(a, b), t = raw.trim().replace(/[\s,;:]+$/, ''), start = offset + a + raw.indexOf(t), r = read(t);
+    const mood: Mood = TENTATIVE.test(r.en) || UNSURE.test(r.en) ? 'tentative' : NEGATED.test(r.en) ? 'negated' : r.predicate === 'ask' || (question && r.predicate !== 'wish' && !r.predicate && !r.mode) ? 'question' : 'plain';
+    // "Blog, shop vendam": the last word counts for the whole list before it. An amount or a date stands on its own.
+    const open = !r.predicate && !r.mode && !/^no\b/.test(r.en) && mood === 'plain' && !r.phrases.some((p) => p.type === 'time' || p.type === 'money');
+    return { clause: { start, end: start + t.length, text: t, mood, en: r.en } satisfies Clause, open };
+  }).filter((p) => p.clause.text);
+  // "Instagram feed venumnu ninaikkiren, theriyala": a doubt without a subject is about the clause before it.
+  parts.forEach((p, i) => { if (i && p.clause.mood === 'tentative' && !read(p.clause.text).phrases.length && parts[i - 1]!.clause.mood === 'plain') parts[i - 1]!.clause.mood = 'tentative'; });
+  for (let i = parts.length - 2; i >= 0; i--) {
+    const p = parts[i]!, next = parts[i + 1]!.clause;
+    if (p.open && next.mood !== 'plain') Object.assign(p.clause, { mood: next.mood, en: next.mood === 'negated' ? `${p.clause.en} not needed` : p.clause.en });
+  }
+  return parts.map((p) => p.clause);
+}
+
 // One request is read many times in a row, so the last result is kept.
 let last: { source: string; statements: Statement[] } | null = null;
 export function statementsOf(source: string): Statement[] {
   if (last?.source === source) return last.statements;
-  const out: Statement[] = [];
+  const out: Statement[] = [], foreign = languageOf(source) !== 'en';
   for (const line of source.matchAll(/[^\n]+/g)) {
     const skip = line[0].match(CHAT)?.[0].length ?? 0;
     for (const m of line[0].slice(skip).matchAll(/\S.*?(?:[.!?]+(?=\s)|$)/g)) {
       const text = m[0].trim(), start = line.index + skip + m.index;
-      if (text) out.push({ start, end: start + text.length, text, ignored: SYSTEM.test(text) || INSTRUCTION.test(text), clauses: clausesOf(text, start) });
+      if (text) out.push({ start, end: start + text.length, text, ignored: SYSTEM.test(text) || INSTRUCTION.test(text), clauses: foreign && hasTamil(text) ? tamilClauses(text, start) : clausesOf(text, start) });
     }
   }
   last = { source, statements: out };

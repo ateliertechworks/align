@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { approveAction } from '@/app/actions/review';
 import { PhotoMarker } from '@/components/review/photo-marker';
 import { WebsitePreview, type PreviewHandle } from '@/components/review/website-preview';
+import { Acceptance, Compare, EarlierPhotos } from '@/components/shared/proof';
 import { imageSrc, Lightbox } from '@/components/shared/lightbox';
 import { History, ScopeBadge, ScopeEvidence } from '@/components/shared/scope-note';
 import { Empty, FeedbackBadge, StatusBadge } from '@/components/ui/basics';
@@ -15,6 +16,7 @@ import { formatDate } from '@/lib/utils';
 import type { ClientProject } from '@/services/review';
 import type { DeviceMode, FeedbackView } from '@/types';
 import { BriefCard } from './brief-card';
+import { ChangeDecision } from './change-decision';
 import { MarkBar } from './mark-bar';
 import { RequestChangeBox } from './request-change-box';
 import { useMarking } from './use-marking';
@@ -87,7 +89,7 @@ export function ClientProjectView({ project: p }: { project: ClientProject }) {
           </section>
           <section className="card fill">
             <h2 className="mb-2">Your feedback</h2>
-            {p.feedback.length ? <div className="stack gap-2">{p.feedback.map((f) => <Item key={f.id} f={f} />)}</div> : <Empty title="No feedback yet" />}
+            {p.feedback.length ? <div className="stack gap-2">{p.feedback.map((f) => <Item key={f.id} f={f} projectId={p.projectId} open={open} />)}</div> : <Empty title="No feedback yet" />}
           </section>
           <ApprovalBox project={p} />
         </div>
@@ -96,7 +98,7 @@ export function ClientProjectView({ project: p }: { project: ClientProject }) {
   );
 }
 
-function Item({ f }: { f: FeedbackView }) {
+function Item({ f, projectId, open }: { f: FeedbackView; projectId: string; open: boolean }) {
   const [big, setBig] = useState(false);
   const alt = `Change ${f.number}: photo with your mark`;
   return (
@@ -104,10 +106,14 @@ function Item({ f }: { f: FeedbackView }) {
       <div className="row sp"><b>#{f.number} {f.mark ? 'Marked change' : 'General comment'}</b><div className="row gap-1.5"><ScopeBadge f={f} /><FeedbackBadge status={f.status} /></div></div>
       <div className="sm text-mut break-words">{formatDate(f.createdAt)}{f.mark?.pagePath && ` · Page: ${pageName(f.mark.pagePath)}`}</div>
       {/* eslint-disable-next-line @next/next/no-img-element -- private, authorised image */}
-      {f.imageId && <button className="my-1.5 block w-full cursor-zoom-in" aria-label={`Enlarge ${alt}`} onClick={() => setBig(true)}><img className="shot" src={imageSrc(f.imageId)} alt={alt} loading="lazy" /></button>}
+      {f.imageId && !f.proof && <button className="my-1.5 block w-full cursor-zoom-in" aria-label={`Enlarge ${alt}`} onClick={() => setBig(true)}><img className="shot" src={imageSrc(f.imageId)} alt={alt} loading="lazy" /></button>}
       <p className="whitespace-pre-wrap">{f.text}</p>
       <ScopeEvidence f={f} client />
       {f.response && <p className="mt-1.5 rounded-lg bg-brand-soft p-2 text-[13px] whitespace-pre-wrap"><b>Developer:</b> {f.response}</p>}
+      <Acceptance f={f} client />
+      <Compare f={f} />
+      {open && <ChangeDecision projectId={projectId} f={f} />}
+      <EarlierPhotos f={f} />
       <History f={f} />
       {big && f.imageId && <Lightbox src={imageSrc(f.imageId)} alt={alt} onClose={() => setBig(false)} />}
     </div>
@@ -122,13 +128,14 @@ const Confetti = () => (
 function ApprovalBox({ project: p }: { project: ClientProject }) {
   const { run, busy } = useAction();
   const [ask, setAsk] = useState(false), [party, setParty] = useState(false);
-  const ready = p.status === 'READY_FOR_APPROVAL';
+  const ready = p.status === 'READY_FOR_APPROVAL', { total, accepted, open } = p.gate, locked = open.length > 0;
   return (
     <section className="card">
       {party && <Confetti />}
       <h2>Final approval</h2>
       <p className="sm text-mut mb-2">{ready ? 'Check the updated website and your feedback, then confirm.' : p.approval ? 'Approved.' : 'Your developer will mark the project ready when changes are done.'}</p>
-      <button className="btn" disabled={!ready || busy} onClick={() => setAsk(true)}>Confirm project</button>
+      {!p.approval && total > 0 && <p className="sm mb-2" data-testid="gate">{accepted} of {total} marked changes accepted.{locked && ` Accept every marked change to unlock this. Still open: ${open.map((n) => `#${n}`).join(', ')}.`}</p>}
+      <button className="btn" disabled={!ready || locked || busy} onClick={() => setAsk(true)}>Confirm project</button>
       {ask && (
         <ConfirmDialog title="Confirm this project?" confirm="Yes, approve" busy={busy} onClose={() => setAsk(false)}
           onConfirm={async () => { const r = await run(() => approveAction(p.projectId)); setAsk(false); setParty(r.ok); }}>

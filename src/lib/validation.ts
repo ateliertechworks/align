@@ -54,6 +54,14 @@ export const feedbackUpdateSchema = z.object({
   response: z.string().trim().max(4000, 'Response is too long.').optional(),
 });
 
+export const proofSchema = z.object({ source: z.enum(['CAPTURE', 'UPLOAD']) });
+export const changeDecisionSchema = z.object({
+  status: z.enum(['ACCEPTED', 'REOPENED']),
+  note: z.string().trim().max(1000, 'Note is too long.').default(''),
+  /** How many updated photos the client had seen: nobody accepts a photo they did not look at. */
+  round: version,
+});
+
 export const signBriefSchema = z.object({ briefVersion: version });
 export const decisionSchema = z.object({
   status: z.enum(['ACCEPTED', 'DECLINED']),

@@ -1,6 +1,6 @@
-import type { MarkShape } from '@/types';
+import type { Mark, MarkShape } from '@/types';
 import { MAX_IMAGE_BYTES } from '../config';
-import { cropAround, type Rect } from './geometry';
+import { clamp, cropAround, type Rect } from './geometry';
 
 /** A picture of a page. `top` and `bottom` say which part of the page it shows, in CSS pixels. */
 export interface Photo { image: HTMLImageElement; viewW: number; top: number; bottom: number }
@@ -13,8 +13,8 @@ export async function loadPhoto(src: string, viewW?: number, top = 0): Promise<P
   return { image, viewW: w, top, bottom: top + Math.round((image.naturalHeight * w) / image.naturalWidth) };
 }
 
-/** Cuts out the area around the mark and draws the mark on it. JPEG, at most 1280 px wide and 700 KB. */
-export async function markedPicture(photo: Photo, mark: Rect, shape: MarkShape, number: number): Promise<Blob> {
+/** Cuts out the area around the mark and draws the mark on it, unless `shape` is null. JPEG, at most 1280 px wide and 700 KB. */
+export async function markedPicture(photo: Photo, mark: Rect, shape: MarkShape | null, number: number): Promise<Blob> {
   const part = cropAround(mark, photo.viewW, photo.top, photo.bottom), px = photo.image.naturalWidth / photo.viewW;
   for (const max of [1280, 1000, 720]) {
     const W = Math.min(max, photo.image.naturalWidth), k = W / photo.viewW, H = Math.max(1, Math.round(part.height * k));
@@ -26,8 +26,35 @@ export async function markedPicture(photo: Photo, mark: Rect, shape: MarkShape, 
     c.fillStyle = '#fff';
     c.fillRect(0, 0, W, H);
     c.drawImage(photo.image, 0, (part.top - photo.top) * px, photo.image.naturalWidth, part.height * px, 0, 0, W, H);
-    drawMark(c, { left: mark.left * k, top: (mark.top - part.top) * k, width: mark.width * k, height: mark.height * k }, shape, W, H, number);
+    if (shape) drawMark(c, { left: mark.left * k, top: (mark.top - part.top) * k, width: mark.width * k, height: mark.height * k }, shape, W, H, number);
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.8));
+    if (blob && blob.size <= Math.min(MAX_IMAGE_BYTES, 700_000)) return blob;
+  }
+  throw new Error('Picture too large');
+}
+
+/**
+ * The same area of the same page again, for the "after" photo. The new page may be shorter than the old one.
+ * Nothing is drawn on it: a circle would cover the finished work, and the content may have moved.
+ */
+export function areaPicture(photo: Photo, mark: Mark): Promise<Blob> {
+  const k = photo.viewW / mark.viewW, width = mark.width * k, height = Math.min(mark.height * k, photo.bottom - photo.top);
+  return markedPicture(photo, { left: mark.left * k, top: clamp(mark.top * k, photo.top, photo.bottom - height), width, height }, null, 0);
+}
+
+/** A picture the developer chose, made small enough to store. JPEG, at most 1280 px wide and 700 KB. */
+export async function smallPicture(photo: Photo): Promise<Blob> {
+  const { naturalWidth: w, naturalHeight: h } = photo.image;
+  for (const [max, quality] of [[1280, 0.8], [1000, 0.7], [720, 0.6], [480, 0.5]] as const) {
+    const k = Math.min(1, max / w, (max * 4) / h), canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * k));
+    canvas.height = Math.max(1, Math.round(h * k));
+    const c = canvas.getContext('2d');
+    if (!c) break;
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    c.drawImage(photo.image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', quality));
     if (blob && blob.size <= Math.min(MAX_IMAGE_BYTES, 700_000)) return blob;
   }
   throw new Error('Picture too large');

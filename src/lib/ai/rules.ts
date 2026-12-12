@@ -1,4 +1,6 @@
 import { partsIn, partsNamed } from '../analysis/site-parts';
+import { inLanguage } from '../analysis/talk';
+import { languageOf, read, wantedIn } from '../analysis/tamil';
 import { FEELING, isVague, MONEY, REJECTED, statementsOf, TIME, VAGUE, type Clause } from '../analysis/wording';
 import { scopeItem, vagueItems } from './evidence';
 import type { RawAnalysis } from './schema';
@@ -46,6 +48,7 @@ export function ruleAnalysis(text: string): RawAnalysis {
   type Item = RawAnalysis['confirmed'][number] & { section: 'pages' | 'deliverables' | 'responsibilities' | 'constraints' | 'deadlines' };
   const items: Item[] = [], vague: string[] = [], scope: ReturnType<typeof scopeItem>[] = [], said: string[] = [];
   const statements = statementsOf(text).filter((s) => !s.ignored);
+  const lang = languageOf(text), talk = inLanguage(lang);
   const push = (evidence: string, section: Item['section'], category: string, requirement = evidence.replace(/[.!?]+$/, '')) => { if (requirement.length > 1) items.push({ requirement: capital(requirement), evidence, category, section }); };
   const feature = (e: string, name?: string) => {
     if (DONE.test(e)) return push(e, 'constraints', 'Limits');
@@ -62,7 +65,40 @@ export function ruleAnalysis(text: string): RawAnalysis {
   };
   const thing = (s: string) => partsNamed(s).length > 0 || [THING, WEB, APP, PRINT].some((re) => re.test(s));
 
+  /** Tamil and Tanglish: the quote is the client's own text, the requirement is its English meaning. */
+  const foreign = (c: Clause) => {
+    const r = read(c.text), known = r.phrases.filter((p) => p.type === 'thing' || p.type === 'role');
+    vague.push(...r.vague.map((w) => w.src));
+    if (c.mood === 'tentative') {
+      const name = partsNamed(r.en).map((p) => p.label).join(' and ') || capital(known.map((p) => p.words.map((w) => w.en).join(' ')).join(' and '));
+      if (name) scope.push(scopeItem(name, c.text, c.text.replace(/[.!?]+$/, ''), lang));
+      return;
+    }
+    if (c.mood === 'question') return;
+    // Only words the list does not know: better to ask than to guess.
+    if (r.phrases.length && !r.verb && r.phrases.every((p) => p.words.every((w) => w.unknown))) {
+      const words = c.text.replace(/[.!?]+$/, '');
+      scope.push({ text: `Client’s words, not translated: “${words}”`, evidence: words, explanation: 'These words are not in the word list, so they need a person to read them.', question: talk.vague(words), english: inLanguage('en').vague(words) });
+      return;
+    }
+    const found = wantedIn(c.text);
+    said.push(c.en ?? c.text, ...found.map((w) => w.text));
+    if (r.verb === 'pay' && c.mood === 'plain') said.push('payment');
+    for (const w of found) {
+      const evidence = c.text.slice(w.start, w.end).replace(/[.!?]+$/, '');
+      if (c.mood === 'negated' || w.type === 'limit') push(evidence, 'constraints', 'Limits', w.type === 'limit' ? w.text : `No ${w.text.charAt(0).toLowerCase()}${w.text.slice(1)}`);
+      else if (w.type === 'time') push(evidence, 'deadlines', 'Limits', w.text);
+      else if (w.type === 'money') push(evidence, 'constraints', 'Limits', w.text);
+      else if (w.type === 'duty') push(evidence, 'responsibilities', 'Responsibilities', w.text);
+      else {
+        const parts = partsNamed(w.text), page = parts.some((p) => p.kind === 'page') || /\b(page|form)s?$/i.test(w.text);
+        push(evidence, parts.length || page || ROLE.test(w.text) ? 'pages' : 'deliverables', parts.some((p) => p.id === 'pay') ? 'Payments' : ROLE.test(w.text) ? 'Features' : page ? 'Pages' : parts.length ? 'Features' : 'General', w.text);
+      }
+    }
+  };
+
   for (const s of statements) {
+    if (s.clauses.some((c) => c.en !== undefined)) { s.clauses.forEach(foreign); continue; }
     if (s.text.replace(/\W/g, '').length < 3) continue;
     for (const c of s.clauses) {
       const words = c.text.match(VAGUE) ?? [], feeling = c.text.match(FEELING)?.[1];
@@ -73,7 +109,7 @@ export function ruleAnalysis(text: string): RawAnalysis {
     const run = s.clauses.filter((c) => c.mood === 'tentative' && (partsNamed(c.text).length > 0 || !/not sure|unsure|know|idea|decided/i.test(c.text)));
     for (const c of run) {
       const name = partsNamed(c.text).map((p) => p.label).join(' and ') || capital(nameOf(c.text.replace(/^.*?\b(maybe|perhaps|possibly|probably|might (want|need|add)|thinking (of|about)|considering)\b/i, '').replace(/\b((could|can|may) (come|wait)|later|too|eventually|in (the )?future|if possible)\b/gi, ' ').replace(/\s+/g, ' ')));
-      scope.push(scopeItem(name || c.text, c.text, text.slice(run[0]!.start, run.at(-1)!.end).replace(/[.!?]+$/, '')));
+      scope.push(scopeItem(name || c.text, c.text, text.slice(run[0]!.start, run.at(-1)!.end).replace(/[.!?]+$/, ''), lang));
     }
 
     const isFact = (c: Clause) => MONEY.test(c.text) || TIME.test(c.text) || WHO.test(c.text) || READY.test(c.text);
@@ -117,10 +153,11 @@ export function ruleAnalysis(text: string): RawAnalysis {
       question: 'Which payment provider and methods should be supported?',
     });
   }
+  const local = missing.map((m) => (lang === 'en' ? m : { ...m, question: talk.items[m.item] ?? m.question, questionEnglish: m.question }));
   const section = (name: Item['section']) => items.filter((i) => i.section === name).map((i) => ({ text: i.requirement, evidence: i.evidence })).slice(0, 60);
   return {
     confirmed: items.slice(0, 80).map(({ requirement, evidence, category }) => ({ requirement, evidence, category })),
-    unclear: [...vagueItems(vague), ...scope].slice(0, 60).map(({ text: requirement, ...x }) => ({ requirement, ...x })), missing, questions: [],
+    unclear: [...vagueItems(vague, lang), ...scope].slice(0, 60).map(({ text: requirement, english, ...x }: ReturnType<typeof vagueItems>[number]) => ({ requirement, ...x, ...(english ? { questionEnglish: english } : {}) })), missing: local, questions: [],
     brief: { pages: section('pages'), deliverables: section('deliverables'), responsibilities: section('responsibilities'), constraints: section('constraints'), deadlines: section('deadlines') },
   };
 }

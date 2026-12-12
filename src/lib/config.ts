@@ -14,6 +14,7 @@ export const STATUS_LABEL = {
 export const FEEDBACK_LABEL = { PENDING: 'Pending', IN_PROGRESS: 'In progress', COMPLETED: 'Completed' } as const;
 export const SCOPE_LABEL = { IN_BRIEF: 'In the brief', NEW: 'New request' } as const;
 export const DECISION_LABEL = { ACCEPTED: 'Accepted', DECLINED: 'Declined' } as const;
+export const ACCEPTANCE_LABEL = { WAITING: 'Not finished yet', REVIEW: 'Waiting for review', ACCEPTED: 'Accepted', REOPENED: 'Reopened' } as const;
 export const BRIEF_LABEL = {
   overview: 'Overview', confirmed: 'Confirmed requirements', pages: 'Pages and features requested',
   deliverables: 'Deliverables', responsibilities: 'Responsibilities', constraints: 'Constraints',

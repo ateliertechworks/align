@@ -7,6 +7,7 @@ import { MAX_IMAGE_BYTES } from '@/lib/config';
 import { AppError } from '@/lib/errors';
 import { rateLimit } from '@/lib/rate-limit';
 import { appOrigin } from '@/lib/url/origin';
+import * as proof from '@/services/proof';
 import { createPrototype } from '@/services/prototype';
 import * as review from '@/services/review';
 import * as scope from '@/services/scope';
@@ -69,8 +70,23 @@ export const sendFeedbackAction = async (id: string, form: FormData) => {
   else if (r.ok && r.data?.verdict === 'IN_BRIEF') r.message = 'Feedback sent. It is covered by the signed brief.';
   return r;
 };
-export const updateFeedbackAction = async (projectId: string, id: string, input: { status?: string; response?: string }) =>
-  run('DEVELOPER', (u) => review.updateFeedback(projectId, id, u, input), input.response === undefined ? 'Status updated' : 'Response saved');
+export const updateFeedbackAction = async (projectId: string, id: string, input: { status?: string; response?: string }) => {
+  const r = await run('DEVELOPER', (u) => review.updateFeedback(projectId, id, u, input), input.response === undefined ? 'Status updated' : 'Response sent');
+  if (r.ok && r.data.needsPhoto) r.message = 'Status updated. Add a photo of the result, so that your client can accept the change.';
+  return r;
+};
+
+/** The updated photo of a finished change. */
+export const addProofAction = async (projectId: string, id: string, form: FormData) =>
+  run('DEVELOPER', async (u) => {
+    await rateLimit(`proof:${u.id}`, 120, 3600);
+    const file = form.get('image');
+    if (!(file instanceof Blob)) throw new AppError('Choose a photo first.');
+    if (file.size > MAX_IMAGE_BYTES) throw new AppError('The picture is too large (max 1 MB).');
+    await proof.addProof(projectId, id, u, { source: form.get('source') }, new Uint8Array(await file.arrayBuffer()));
+  }, 'Photo added. Your client can now review this change.');
+export const decideChangeAction = async (projectId: string, id: string, input: { status: string; note: string; round: number }) =>
+  run('CLIENT', (u) => proof.decideChange(projectId, id, u, input), input.status === 'ACCEPTED' ? 'Change accepted' : 'Change reopened');
 
 export const signBriefAction = async (id: string, briefVersion: number) =>
   run('CLIENT', (u) => scope.signBrief(id, u, { briefVersion }), 'Brief signed');

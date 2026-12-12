@@ -1,6 +1,7 @@
 import type { RequirementKind } from '@/types';
 
-const fold = (c: string) => c.normalize('NFKC').replace(/[‘’‚‛′]/g, "'").replace(/[“”„‟″]/g, '"').toLowerCase();
+// Tamil vowels can be stored as one sign or as two; NFKD always gives two. Invisible joiners are left out.
+const fold = (c: string) => c.replace(/[\u200b-\u200d]/g, '').normalize(/[\u0b80-\u0bff]/.test(c) ? 'NFKD' : 'NFKC').replace(/[‘’‚‛′]/g, "'").replace(/[“”„‟″]/g, '"').toLowerCase();
 
 /** Same comparison as the evidence check, but remembers where every character came from. */
 function foldText(s: string) {

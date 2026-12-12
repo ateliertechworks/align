@@ -9,10 +9,10 @@ import { store } from '@/lib/store';
 import { newToken } from '@/lib/tokens';
 import type { FeedbackStatus, SessionUser } from '@/types';
 import { setAnalysis } from './analyzer';
-import { DEMO_PHOTOS } from './demo-photos';
+import { DEMO_AFTER, DEMO_PHOTOS } from './demo-photos';
 import { newProject } from './projects';
-import { deleteProject, imageKey, insertProject, projectsOf, prototypeKey, readProject } from './repo';
-import { checkScope, scopeNote } from './scope';
+import { deleteProject, imageKey, insertProject, photosOf, projectsOf, prototypeKey, readProject } from './repo';
+import { checkScope, scopeNote, statusNote } from './scope';
 import { DEMO_CLIENT, DEMO_DEVELOPER } from './users';
 
 export const DEMO_PROJECT = 'demo-project';
@@ -23,7 +23,7 @@ export const DEMO_SITE = '/demo-site/index.html';
 
 const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
 
-interface Change { text: string; days: number; status?: FeedbackStatus; reply?: string; photo?: string; decline?: string }
+interface Change { text: string; days: number; status?: FeedbackStatus; reply?: string; photo?: string; decline?: string; /** Days ago the updated photo was added. */ after?: number }
 interface Sample {
   id: string; title: string; category: 'Website' | 'Web app' | 'E-commerce' | 'Landing page' | 'Other'; about: string;
   /** Name, email and phone. Left out: the demo client. */
@@ -58,7 +58,7 @@ export const SAMPLES: Sample[] = [
   { id: DEMO_APPROVAL, title: 'Bakery loyalty card', category: 'Landing page', about: 'Ten coffees, one free', age: 0.5, style: 'warm', joined: true, end: 'READY_FOR_APPROVAL',
     request: 'We want a landing page for our loyalty card. It should have a contact form and a newsletter sign-up. Budget is $400 and it must launch by 10 January.',
     answers: { page: 'One page is enough', hosting: 'Same as the bakery website', logo: 'Use the bakery logo. Text is ready.', finished: 'Guests can join from their phone', technology: 'No preference' },
-    changes: [{ text: 'Our name should stand out more at the top.', days: 2, status: 'COMPLETED', reply: 'Agreed. The final page gets a larger title.', photo: 'name' }, { text: 'Please check the spelling of “loyalty”.', days: 3, status: 'COMPLETED', reply: 'Checked. It is spelled correctly everywhere.' }] },
+    changes: [{ text: 'Our name should stand out more at the top.', days: 2, status: 'COMPLETED', reply: 'Agreed. The title is larger now.', photo: 'name', after: 1 }, { text: 'Please check the spelling of “loyalty”.', days: 3, status: 'COMPLETED', reply: 'Checked. It is spelled correctly everywhere.' }] },
   { id: 'demo-gym', title: 'Pulse Gym bookings', category: 'Web app', about: 'Classes and bookings for a local gym', client: ['Maya Rowe', 'maya@pulse-gym.example', '+1 555 0101'], age: 1,
     request: 'We need a simple website for our gym with a class timetable and a contact form. Members should be able to book classes online. Can you do it quickly?' },
   { id: 'demo-yoga', title: 'Riverside Yoga', category: 'Website', about: 'A new yoga studio by the river', client: ['Lena Okafor', 'lena@riverside-yoga.example', '+1 555 0102'], age: 2, raw: true,
@@ -136,18 +136,25 @@ async function seedSample(s: Sample) {
     f.scope = scope;
     f.decision = scope?.verdict === 'NEW' && c.decline ? { status: 'DECLINED', reason: c.decline, by: DEMO_DEVELOPER.name, at: at(c.days - 0.2) } : null;
     f.history = [{ at: f.createdAt, by: clientName, text: 'Sent' }, ...(scope ? [{ at: f.createdAt, by: 'Align', text: scopeNote(scope) }] : []), ...(f.decision ? [{ at: f.decision.at, by: f.decision.by, text: `Declined as additional work: ${f.decision.reason}` }] : [])];
+    const after = c.after !== undefined && c.photo ? DEMO_AFTER[c.photo] : undefined;
+    if (after) {
+      const proof = { round: 1, imageId: `demo-after-${c.photo}`, source: 'UPLOAD' as const, by: DEMO_DEVELOPER.name, at: at(c.after!), decision: null };
+      await store().set(imageKey(proof.imageId), JSON.stringify({ projectId: s.id, type: 'image/jpeg', data: after }));
+      f.proofs = [proof];
+      f.history.push({ at: proof.at, by: proof.by, text: statusNote('COMPLETED') }, { at: proof.at, by: proof.by, text: 'Updated photo 1 added (uploaded)' });
+    }
   }
   p.status = s.end ?? (p.deployment ? 'IN_REVIEW' : 'PLANNING');
   if (s.end === 'COMPLETED') p.approval = { by: clientName, at: at(s.age) };
   p.archived = !!s.archived;
   p.updatedAt = at(s.age);
   await insertProject(p);
-  const extra = (before?.feedback ?? []).flatMap((f) => (f.imageId && !p.feedback.some((x) => x.imageId === f.imageId) ? [imageKey(f.imageId)] : []));
-  if (extra.length) await store().del(...extra);
+  const kept = new Set(photosOf(p.feedback)), extra = photosOf(before?.feedback ?? []).filter((x) => !kept.has(x));
+  if (extra.length) await store().del(...extra.map(imageKey));
 }
 
 /** Change this when the samples change, so that a running installation gets the new ones. */
-const FRESH = 'demo:fresh:4';
+const FRESH = 'demo:fresh:5';
 async function seed() {
   for (const s of SAMPLES) await seedSample(s);
   await store().set(FRESH, '1', { ttl: 86_400 });

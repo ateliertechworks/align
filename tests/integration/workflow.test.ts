@@ -4,6 +4,7 @@ import { store } from '@/lib/store';
 import * as analyzer from '@/services/analyzer';
 import { DEMO_APPROVAL, DEMO_COUNT, DEMO_PROJECT, ensureDemo, resetDemo } from '@/services/demo';
 import * as projects from '@/services/projects';
+import { addProof, decideChange } from '@/services/proof';
 import { getProject, projectsOf, updateProjectDoc } from '@/services/repo';
 import * as review from '@/services/review';
 import * as scope from '@/services/scope';
@@ -179,6 +180,10 @@ describe('feedback and approval', () => {
     await review.reopenReview(pid, dev);
     await expect(review.approveProject(pid, client)).rejects.toThrow('not ready');
     await review.markReady(pid, dev);
+    // Before and After Proof: the marked change must be accepted first.
+    await expect(review.approveProject(pid, client)).rejects.toThrow('Still open: #1');
+    await addProof(pid, 'key-00000001', dev, { source: 'CAPTURE' }, JPEG);
+    await decideChange(pid, 'key-00000001', client, { status: 'ACCEPTED', round: 1 });
     const r = await Promise.allSettled([review.approveProject(pid, client), review.approveProject(pid, client)]);
     expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
     expect((await getProject(pid, dev)).approval?.by).toBe('client');
@@ -224,6 +229,12 @@ describe('demo data', () => {
     const marked = (await projectsOf(DEMO_CLIENT)).flatMap((p) => p.feedback.filter((f) => f.mark));
     expect(marked).toHaveLength(3);
     for (const f of marked) expect((await review.getImage(f.imageId!, DEMO_CLIENT)).data.length).toBeGreaterThan(5000);
+    // The loyalty card waits with a finished change: the client compares the photos, accepts it, then approves the project.
+    const waiting = (await review.clientProject(DEMO_APPROVAL, DEMO_CLIENT, APP)).feedback.find((f) => f.mark)!;
+    expect(waiting).toMatchObject({ acceptance: 'REVIEW', proof: { round: 1 } });
+    expect((await review.getImage(waiting.proof!.imageId, DEMO_CLIENT)).data.length).toBeGreaterThan(5000);
+    await expect(review.approveProject(DEMO_APPROVAL, DEMO_CLIENT)).rejects.toThrow('Still open: #2');
+    await decideChange(DEMO_APPROVAL, waiting.id, DEMO_CLIENT, { status: 'ACCEPTED', round: 1 });
     await review.approveProject(DEMO_APPROVAL, DEMO_CLIENT);
     await expect(review.approveProject(DEMO_APPROVAL, DEMO_CLIENT)).rejects.toThrow('not ready');
   });
