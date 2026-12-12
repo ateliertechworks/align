@@ -1,12 +1,16 @@
 import { AppError, NotFoundError } from '@/lib/errors';
 import type { Prototype } from '@/lib/prototype/spec';
 import { store } from '@/lib/store';
-import type { AnalyzerState, EmbedStatus, FeedbackStatus, Mark, ProjectStatus, SessionUser, SitePage } from '@/types';
+import type { AnalyzerState, EmbedStatus, FeedbackStatus, HistoryEntry, Mark, ProjectStatus, ScopeCheck, ScopeDecision, SessionUser, SignedBrief, SitePage } from '@/types';
 
 export interface FeedbackDoc {
   id: string; authorId: string; text: string; status: FeedbackStatus; createdAt: string; mark: Mark | null; imageId: string | null; response: string;
   /** The website it was marked on; null for this app's own pages. Not set on older changes. */
   site?: string | null;
+  /** Scope Guard. Missing on changes sent before a brief was signed. */
+  scope?: ScopeCheck | null;
+  decision?: ScopeDecision | null;
+  history?: HistoryEntry[];
 }
 /** One project is one JSON document. Photos are stored separately. */
 export interface Project extends Omit<AnalyzerState, 'projectId' | 'locked'> {
@@ -23,6 +27,8 @@ export interface Project extends Omit<AnalyzerState, 'projectId' | 'locked'> {
   members: string[];
   feedback: FeedbackDoc[];
   approval: { by: string; at: string } | null;
+  /** Every brief the client signed, oldest first. The last one is the baseline. Missing on older projects. */
+  signedBriefs?: SignedBrief[];
 }
 
 const projectKey = (id: string) => `project:${id}`;

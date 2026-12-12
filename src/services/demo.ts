@@ -12,6 +12,7 @@ import { setAnalysis } from './analyzer';
 import { DEMO_PHOTOS } from './demo-photos';
 import { newProject } from './projects';
 import { deleteProject, imageKey, insertProject, projectsOf, prototypeKey, readProject } from './repo';
+import { checkScope, scopeNote } from './scope';
 import { DEMO_CLIENT, DEMO_DEVELOPER } from './users';
 
 export const DEMO_PROJECT = 'demo-project';
@@ -22,7 +23,7 @@ export const DEMO_SITE = '/demo-site/index.html';
 
 const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
 
-interface Change { text: string; days: number; status?: FeedbackStatus; reply?: string; photo?: string }
+interface Change { text: string; days: number; status?: FeedbackStatus; reply?: string; photo?: string; decline?: string }
 interface Sample {
   id: string; title: string; category: 'Website' | 'Web app' | 'E-commerce' | 'Landing page' | 'Other'; about: string;
   /** Name, email and phone. Left out: the demo client. */
@@ -39,6 +40,8 @@ interface Sample {
   done?: number;
   style?: PrototypeStyle; site?: boolean; joined?: boolean; changes?: Change[];
   end?: 'READY_FOR_APPROVAL' | 'COMPLETED'; archived?: boolean;
+  /** The client signed the brief this many days ago, so changes are checked against it (Scope Guard). */
+  signed?: number;
 }
 
 /** Invented businesses. Together they fill every step, status, category and list in the app. */
@@ -60,11 +63,11 @@ export const SAMPLES: Sample[] = [
     request: 'We need a simple website for our gym with a class timetable and a contact form. Members should be able to book classes online. Can you do it quickly?' },
   { id: 'demo-yoga', title: 'Riverside Yoga', category: 'Website', about: 'A new yoga studio by the river', client: ['Lena Okafor', 'lena@riverside-yoga.example', '+1 555 0102'], age: 2, raw: true,
     request: 'Hi! We are opening a yoga studio in spring and need a beautiful website. It should have a home page, a class timetable, a pricing page and a contact form. People should be able to book a class online. Our budget is $1,500. No blog please. Can it be ready soon?' },
-  { id: 'demo-photo', title: 'Lens & Light portfolio', category: 'Website', about: 'Portraits and weddings in natural light', client: ['Noor Haddad', 'noor@lenslight.example', '+1 555 0103'], age: 3, style: 'calm', joined: true,
+  { id: 'demo-photo', title: 'Lens & Light portfolio', category: 'Website', about: 'Portraits and weddings in natural light', client: ['Noor Haddad', 'noor@lenslight.example', '+1 555 0103'], age: 3, style: 'calm', joined: true, signed: 3,
     request: 'I need a clean portfolio with a gallery page, an about page and a contact page. No blog. My budget is $800 and it must launch by 15 March.',
     answers: { clean: 'White space, large photos, no animations', hosting: 'I already own the domain. Please set up hosting.', logo: 'I will send everything by 20 January' },
     done: 3,
-    changes: [{ text: 'Use a bigger photo at the top of the gallery.', days: 1, photo: 'gallery' }, { text: 'Move the phone number above the form.', days: 2 }, { text: 'The menu text is hard to read.', days: 4, status: 'COMPLETED', reply: 'Agreed. Darker and one size larger in the final site.' }] },
+    changes: [{ text: 'Use a bigger photo at the top of the gallery.', days: 1, photo: 'gallery' }, { text: 'Could you also add a blog for wedding stories?', days: 1.5, decline: 'The signed brief says no blog. A blog would be a separate project, so I have not started it.' }, { text: 'Move the phone number above the form.', days: 2 }, { text: 'The menu text is hard to read.', days: 4, status: 'COMPLETED', reply: 'Agreed. Darker and one size larger in the final site.' }] },
   { id: 'demo-books', title: 'Corner Books reading night', category: 'Landing page', about: 'Monthly readings with local authors', client: ['Sam Whitlock', 'sam@cornerbooks.example', '+1 555 0104'], age: 4,
     request: 'We need a landing page for our monthly reading night. It should have an events page and a contact form. Budget is $600 and it must launch by 1 February.',
     answers: { hosting: 'We have both already', logo: 'Logo attached, photos by 5 January', finished: 'Guests can see the next date and save a seat', technology: 'WordPress, because we know it' } },
@@ -120,6 +123,7 @@ async function seedSample(s: Sample) {
   }
   const member = s.client ? `${s.id}-client` : DEMO_CLIENT.id;
   if (s.joined) p.members = [member];
+  if (s.signed !== undefined) p.signedBriefs = [{ version: 1, brief: structuredClone(p.brief), briefVersion: p.versions.brief, signedBy: clientName, signedById: member, signedAt: at(s.signed) }];
   for (const [i, c] of (s.changes ?? []).entries()) {
     const photo = c.photo ? DEMO_PHOTOS[c.photo] : undefined, imageId = photo ? `demo-photo-${c.photo}` : null;
     if (photo && imageId) await store().set(imageKey(imageId), JSON.stringify({ projectId: s.id, type: 'image/jpeg', data: photo.data }));
@@ -127,6 +131,11 @@ async function seedSample(s: Sample) {
       id: `${s.id}-${i}`, authorId: member, text: c.text, status: c.status ?? 'PENDING', response: c.reply ?? '', createdAt: at(c.days), imageId,
       mark: photo ? { ...photo.mark, pagePath: p.prototype ? prototypePath(p.prototype.token, photo.page) : photo.page } : null,
     });
+    // Changes sent before the brief was signed were never checked.
+    const f = p.feedback.at(-1)!, scope = s.signed !== undefined && c.days < s.signed ? checkScope(p, f.text, f.mark?.pagePath ?? null) : null;
+    f.scope = scope;
+    f.decision = scope?.verdict === 'NEW' && c.decline ? { status: 'DECLINED', reason: c.decline, by: DEMO_DEVELOPER.name, at: at(c.days - 0.2) } : null;
+    f.history = [{ at: f.createdAt, by: clientName, text: 'Sent' }, ...(scope ? [{ at: f.createdAt, by: 'Align', text: scopeNote(scope) }] : []), ...(f.decision ? [{ at: f.decision.at, by: f.decision.by, text: `Declined as additional work: ${f.decision.reason}` }] : [])];
   }
   p.status = s.end ?? (p.deployment ? 'IN_REVIEW' : 'PLANNING');
   if (s.end === 'COMPLETED') p.approval = { by: clientName, at: at(s.age) };
@@ -138,7 +147,7 @@ async function seedSample(s: Sample) {
 }
 
 /** Change this when the samples change, so that a running installation gets the new ones. */
-const FRESH = 'demo:fresh:3';
+const FRESH = 'demo:fresh:4';
 async function seed() {
   for (const s of SAMPLES) await seedSample(s);
   await store().set(FRESH, '1', { ttl: 86_400 });

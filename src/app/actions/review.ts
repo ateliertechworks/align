@@ -9,6 +9,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { appOrigin } from '@/lib/url/origin';
 import { createPrototype } from '@/services/prototype';
 import * as review from '@/services/review';
+import * as scope from '@/services/scope';
 import type { SessionUser } from '@/types';
 
 async function run<T>(role: SessionUser['role'] | undefined, fn: (user: SessionUser) => Promise<T>, message?: string) {
@@ -50,8 +51,8 @@ export const markReadyAction = async (id: string) => run('DEVELOPER', (u) => rev
 export const reopenAction = async (id: string) => run('DEVELOPER', (u) => review.reopenReview(id, u), 'Review reopened');
 export const approveAction = async (id: string) => run('CLIENT', (u) => review.approveProject(id, u), 'Project approved');
 
-export const sendFeedbackAction = async (id: string, form: FormData) =>
-  run('CLIENT', async (u) => {
+export const sendFeedbackAction = async (id: string, form: FormData) => {
+  const r = await run('CLIENT', async (u) => {
     await rateLimit(`feedback:${u.id}`, 120, 3600);
     let input: unknown;
     try {
@@ -61,7 +62,17 @@ export const sendFeedbackAction = async (id: string, form: FormData) =>
     }
     const file = form.get('image');
     if (file instanceof Blob && file.size > MAX_IMAGE_BYTES) throw new AppError('The picture is too large (max 1 MB).');
-    await review.submitFeedback(id, u, input, file instanceof Blob ? new Uint8Array(await file.arrayBuffer()) : null);
+    return review.submitFeedback(id, u, input, file instanceof Blob ? new Uint8Array(await file.arrayBuffer()) : null);
   }, 'Feedback sent');
+  // Scope Guard: the client learns at once whether the request is part of what they signed.
+  if (r.ok && r.data?.verdict === 'NEW') r.message = 'Feedback sent. It is a new request, not in the signed brief: your developer will accept or decline it first.';
+  else if (r.ok && r.data?.verdict === 'IN_BRIEF') r.message = 'Feedback sent. It is covered by the signed brief.';
+  return r;
+};
 export const updateFeedbackAction = async (projectId: string, id: string, input: { status?: string; response?: string }) =>
   run('DEVELOPER', (u) => review.updateFeedback(projectId, id, u, input), input.response === undefined ? 'Status updated' : 'Response saved');
+
+export const signBriefAction = async (id: string, briefVersion: number) =>
+  run('CLIENT', (u) => scope.signBrief(id, u, { briefVersion }), 'Brief signed');
+export const decideRequestAction = async (projectId: string, id: string, input: { status: string; reason: string }) =>
+  run('DEVELOPER', (u) => scope.decideRequest(projectId, id, u, input), input.status === 'ACCEPTED' ? 'Request accepted' : 'Request declined');

@@ -53,3 +53,9 @@ export const feedbackUpdateSchema = z.object({
   status: z.enum(['PENDING', 'IN_PROGRESS', 'COMPLETED']).optional(),
   response: z.string().trim().max(4000, 'Response is too long.').optional(),
 });
+
+export const signBriefSchema = z.object({ briefVersion: version });
+export const decisionSchema = z.object({
+  status: z.enum(['ACCEPTED', 'DECLINED']),
+  reason: z.string().trim().max(1000, 'Reason is too long.').default(''),
+});

@@ -5,15 +5,16 @@ import { approveAction } from '@/app/actions/review';
 import { PhotoMarker } from '@/components/review/photo-marker';
 import { WebsitePreview, type PreviewHandle } from '@/components/review/website-preview';
 import { imageSrc, Lightbox } from '@/components/shared/lightbox';
+import { History, ScopeBadge, ScopeEvidence } from '@/components/shared/scope-note';
 import { Empty, FeedbackBadge, StatusBadge } from '@/components/ui/basics';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { useAction, useToast } from '@/components/ui/toast';
 import { useDevice } from '@/hooks/use-device';
-import { BRIEF_LABEL, TBC } from '@/lib/config';
 import { pageName } from '@/lib/url/page-path';
-import { cx, formatDate } from '@/lib/utils';
+import { formatDate } from '@/lib/utils';
 import type { ClientProject } from '@/services/review';
-import { BRIEF_KEYS, type DeviceMode, type FeedbackView } from '@/types';
+import type { DeviceMode, FeedbackView } from '@/types';
+import { BriefCard } from './brief-card';
 import { MarkBar } from './mark-bar';
 import { RequestChangeBox } from './request-change-box';
 import { useMarking } from './use-marking';
@@ -72,14 +73,7 @@ export function ClientProjectView({ project: p }: { project: ClientProject }) {
       </div>
       {p.approval && <div className="card"><b>Project completed</b><p className="text-[13px]">Approved by {p.approval.by} on {formatDate(p.approval.at)}.</p></div>}
       {p.isPrototype && open && <p className="hint">This is a sample prototype made from your brief. Anything marked “To be confirmed” is still open.</p>}
-      <details className="card">
-        <summary><b>Project brief</b></summary>
-        <div className="two">
-          {BRIEF_KEYS.filter((k) => k !== 'unresolved').map((k) => (
-            <div key={k} className={cx(k === 'overview' && 'col-span-full')}><h3 className="mt-3">{BRIEF_LABEL[k]}</h3><div className={cx('whitespace-pre-wrap', !p.brief[k].trim() && 'text-mut')}>{p.brief[k].trim() || TBC}</div></div>
-          ))}
-        </div>
-      </details>
+      <BriefCard project={p} open={open} />
       <div className="split">
         {site ? (
           <WebsitePreview ref={preview} photo={m.prefetch} projectId={p.projectId} site={site} device={device} onDevice={pickDevice} path={path} onPath={marking ? pickPath : setPath} cover={cover}
@@ -107,12 +101,14 @@ function Item({ f }: { f: FeedbackView }) {
   const alt = `Change ${f.number}: photo with your mark`;
   return (
     <div className="item" data-testid="feedback">
-      <div className="row sp"><b>#{f.number} {f.mark ? 'Marked change' : 'General comment'}</b><FeedbackBadge status={f.status} /></div>
+      <div className="row sp"><b>#{f.number} {f.mark ? 'Marked change' : 'General comment'}</b><div className="row gap-1.5"><ScopeBadge f={f} /><FeedbackBadge status={f.status} /></div></div>
       <div className="sm text-mut break-words">{formatDate(f.createdAt)}{f.mark?.pagePath && ` · Page: ${pageName(f.mark.pagePath)}`}</div>
       {/* eslint-disable-next-line @next/next/no-img-element -- private, authorised image */}
       {f.imageId && <button className="my-1.5 block w-full cursor-zoom-in" aria-label={`Enlarge ${alt}`} onClick={() => setBig(true)}><img className="shot" src={imageSrc(f.imageId)} alt={alt} loading="lazy" /></button>}
       <p className="whitespace-pre-wrap">{f.text}</p>
+      <ScopeEvidence f={f} client />
       {f.response && <p className="mt-1.5 rounded-lg bg-brand-soft p-2 text-[13px] whitespace-pre-wrap"><b>Developer:</b> {f.response}</p>}
+      <History f={f} />
       {big && f.imageId && <Lightbox src={imageSrc(f.imageId)} alt={alt} onClose={() => setBig(false)} />}
     </div>
   );

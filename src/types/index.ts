@@ -5,6 +5,9 @@ export type EmbedStatus = 'EMBEDDABLE' | 'BLOCKED' | 'UNKNOWN';
 export type RequirementKind = 'CONFIRMED' | 'UNCLEAR' | 'MISSING';
 export type DeviceMode = 'DESKTOP' | 'MOBILE';
 export type MarkShape = 'CIRCLE' | 'BOX';
+/** Scope Guard: is a change request covered by the brief the client signed? */
+export type ScopeVerdict = 'IN_BRIEF' | 'NEW';
+export type ScopeDecisionStatus = 'ACCEPTED' | 'DECLINED';
 
 export type ActionResult<T = undefined> =
   | { ok: true; data: T; message?: string }
@@ -73,6 +76,29 @@ export interface Mark {
 }
 export interface SitePage { path: string; label: string }
 
+/** A brief as the client signed it. Never changed afterwards: later requests are compared with it. */
+export interface SignedBrief {
+  /** 1 for the first signature, 2 for the next one, and so on. */
+  version: number;
+  brief: Brief;
+  /** The working brief's version at the moment of signing. */
+  briefVersion: number;
+  signedBy: string; signedById: string; signedAt: string;
+}
+/** The result of comparing one change request with the signed brief. */
+export interface ScopeCheck {
+  verdict: ScopeVerdict;
+  /** The exact line of the signed brief that covers the request, or that excludes it. */
+  line: string | null;
+  section: BriefKey | null;
+  /** The line rules the request out ("No blog"). */
+  excluded: boolean;
+  /** The signed version it was compared with. */
+  signedVersion: number;
+}
+export interface ScopeDecision { status: ScopeDecisionStatus; reason: string; by: string; at: string }
+export interface HistoryEntry { at: string; by: string; text: string }
+
 export interface FeedbackView {
   id: string;
   number: number;
@@ -84,4 +110,10 @@ export interface FeedbackView {
   response: string;
   /** Marked on an earlier website. Its page may not exist on the current one. */
   elsewhere: boolean;
+  /** null when no brief was signed when the request was sent. */
+  scope: ScopeCheck | null;
+  decision: ScopeDecision | null;
+  /** A new request that nobody has accepted yet: work on it may not start. */
+  needsDecision: boolean;
+  history: HistoryEntry[];
 }

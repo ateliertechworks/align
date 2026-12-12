@@ -6,6 +6,7 @@ import { DEMO_APPROVAL, DEMO_COUNT, DEMO_PROJECT, ensureDemo, resetDemo } from '
 import * as projects from '@/services/projects';
 import { getProject, projectsOf, updateProjectDoc } from '@/services/repo';
 import * as review from '@/services/review';
+import * as scope from '@/services/scope';
 import { changePassword, DEMO_CLIENT, DEMO_DEVELOPER, DEMO_PASSWORD, findUser, signIn, signUp, updateProfile } from '@/services/users';
 import type { SessionUser } from '@/types';
 
@@ -232,5 +233,106 @@ describe('demo data', () => {
     expect((await findUser(dev2.id))?.email).toBe('two@test.dev');
     await expect(signIn({ email: 'dev2@test.dev', password: 'password1' })).rejects.toThrow('Invalid');
     expect((await signIn({ email: 'two@test.dev', password: 'password1' })).id).toBe(dev2.id);
+  });
+});
+
+describe('scope guard', () => {
+  let id: string;
+  const send = (submitKey: string, text: string, pagePath: string | null = null) =>
+    review.submitFeedback(id, client, { submitKey, text, mark: pagePath && { shape: 'BOX', left: 0, top: 0, width: 50, height: 50, device: 'DESKTOP', viewW: 1280, pageH: 2000, pagePath } }, null);
+  const item = async (key: string) => (await review.developerReview(id, dev2, APP)).feedback.find((f) => f.id === key)!;
+
+  beforeAll(async () => {
+    id = (await projects.createProject(dev2, input)).id;
+    await analyzer.runAnalysis(id, dev2, REQ + ' No blog please.');
+    await updateProjectDoc(id, null, (p) => { p.deployment = { url: 'https://example.com/', embedStatus: 'EMBEDDABLE', scriptDetected: false, pages: [{ path: '/', label: 'Home' }] }; });
+    await review.acceptInvitation((await review.createInvitation(id, dev2)).token, client);
+  });
+
+  it('checks nothing before the client signs', async () => {
+    expect(await send('scope-before', 'We also need a gallery.')).toBeNull();
+    expect(await item('scope-before')).toMatchObject({ scope: null, needsDecision: false });
+    expect((await review.developerReview(id, dev2, APP)).signature).toMatchObject({ signed: null, canSign: true });
+  });
+
+  it('lets only the invited client sign the brief they saw, once per version', async () => {
+    const { signature } = await review.clientProject(id, client, APP);
+    await expect(scope.signBrief(id, client, { briefVersion: signature.briefVersion - 1 })).rejects.toThrow('changed the brief');
+    await expect(scope.signBrief(id, dev2, { briefVersion: signature.briefVersion })).rejects.toThrow('Not found');
+    await expect(scope.signBrief(id, other, { briefVersion: signature.briefVersion })).rejects.toThrow('Not found');
+    const r = await Promise.allSettled([scope.signBrief(id, client, signature), scope.signBrief(id, client, signature)]);
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    await expect(scope.signBrief(id, client, signature)).rejects.toThrow('already signed');
+    const p = await getProject(id, dev2);
+    expect(p.signedBriefs).toHaveLength(1);
+    expect(p.signedBriefs![0]).toMatchObject({ version: 1, signedBy: 'client', signedById: client.id, brief: p.brief });
+    expect((await review.clientProject(id, client, APP)).signature).toMatchObject({ changed: false, canSign: false, signed: { version: 1 } });
+  });
+
+  it('compares every new request with the signed brief and shows the evidence line', async () => {
+    expect(await send('scope-menu', 'The text is too small here.', '/menu')).toMatchObject({ verdict: 'IN_BRIEF', line: 'Menu page', signedVersion: 1 });
+    expect(await send('scope-login', 'We also need a login area for members.')).toMatchObject({ verdict: 'NEW', line: null, excluded: false });
+    expect(await send('scope-blog', 'Can you add a blog?')).toMatchObject({ verdict: 'NEW', line: 'No blog please', excluded: true });
+    // The client sees the same verdict and evidence.
+    const seen = (await review.clientProject(id, client, APP)).feedback.find((f) => f.id === 'scope-blog')!;
+    expect(seen).toMatchObject({ scope: { verdict: 'NEW', line: 'No blog please' }, needsDecision: true, decision: null });
+    expect(seen.history.map((h) => h.text)).toEqual(['Sent', 'Checked against signed brief v1: New request (“No blog please”)']);
+  });
+
+  it('keeps a new request from becoming work until the developer accepts it', async () => {
+    await expect(review.updateFeedback(id, 'scope-login', dev2, { status: 'IN_PROGRESS' })).rejects.toThrow('Accept or decline');
+    await expect(review.updateFeedback(id, 'scope-login', dev2, { status: 'COMPLETED' })).rejects.toThrow('Accept or decline');
+    await review.updateFeedback(id, 'scope-menu', dev2, { status: 'IN_PROGRESS' });
+    await expect(scope.decideRequest(id, 'scope-menu', dev2, { status: 'ACCEPTED' })).rejects.toThrow('needs no decision');
+    await expect(scope.decideRequest(id, 'scope-login', client, { status: 'ACCEPTED' })).rejects.toThrow('Not found');
+    await expect(scope.decideRequest(id, 'scope-login', dev, { status: 'ACCEPTED' })).rejects.toThrow('Not found');
+    await expect(scope.decideRequest(id, 'scope-login', dev2, { status: 'MAYBE' })).rejects.toThrow();
+    await expect(scope.decideRequest(id, 'nope', dev2, { status: 'ACCEPTED' })).rejects.toThrow('Not found');
+
+    await expect(scope.decideRequest(id, 'scope-blog', dev2, { status: 'DECLINED', reason: ' ' })).rejects.toThrow('why');
+    await scope.decideRequest(id, 'scope-blog', dev2, { status: 'DECLINED', reason: 'The signed brief says no blog.' });
+    await expect(review.updateFeedback(id, 'scope-blog', dev2, { status: 'IN_PROGRESS' })).rejects.toThrow('declined');
+
+    await scope.decideRequest(id, 'scope-login', dev2, { status: 'ACCEPTED', reason: 'Extra: 2 days, $200' });
+    await review.updateFeedback(id, 'scope-login', dev2, { status: 'IN_PROGRESS', response: 'Started' });
+    await expect(scope.decideRequest(id, 'scope-login', dev2, { status: 'DECLINED', reason: 'No' })).rejects.toThrow('already started');
+
+    const list = (await review.clientProject(id, client, APP)).feedback, get = (k: string) => list.find((f) => f.id === k)!;
+    expect(get('scope-blog')).toMatchObject({ status: 'PENDING', needsDecision: true, decision: { status: 'DECLINED', reason: 'The signed brief says no blog.', by: 'dev2' } });
+    expect(get('scope-login')).toMatchObject({ status: 'IN_PROGRESS', needsDecision: false, decision: { status: 'ACCEPTED', reason: 'Extra: 2 days, $200' } });
+    expect(get('scope-login').history.map((h) => h.text)).toEqual([
+      'Sent', 'Checked against signed brief v1: New request', 'Accepted as additional work: Extra: 2 days, $200', 'Status: In progress', 'Replied',
+    ]);
+  });
+
+  it('keeps the signed version when the brief changes, until the client signs again', async () => {
+    const v1 = structuredClone((await getProject(id, dev2)).signedBriefs![0]!.brief);
+    const s = await analyzer.getAnalyzer(id, dev2);
+    await analyzer.saveBrief(id, dev2, { ...s.brief, pages: `${s.brief.pages}\nGallery page` }, s.versions.brief);
+    const after = await review.clientProject(id, client, APP);
+    expect(after.signature).toMatchObject({ changed: true, canSign: true, signed: { version: 1, brief: v1 } });
+    // Still compared with version 1, which has no gallery.
+    expect(await send('scope-blog2', 'Make the gallery photos bigger.')).toMatchObject({ verdict: 'NEW', signedVersion: 1 });
+    await scope.signBrief(id, client, after.signature);
+    expect(await send('scope-blog3', 'Make the gallery photos bigger.')).toMatchObject({ verdict: 'IN_BRIEF', line: 'Gallery page', signedVersion: 2 });
+    const p = await getProject(id, dev2);
+    expect(p.signedBriefs!.map((b) => b.version)).toEqual([1, 2]);
+    expect(p.signedBriefs![0]!.brief).toEqual(v1);
+    expect(p.feedback.find((f) => f.id === 'scope-blog2')!.scope!.signedVersion).toBe(1);
+  });
+
+  it('cannot be signed or decided once the project is archived', async () => {
+    await projects.setArchived(id, dev2, true);
+    await expect(scope.decideRequest(id, 'scope-blog2', dev2, { status: 'ACCEPTED' })).rejects.toThrow('archived');
+    await projects.setArchived(id, dev2, false);
+  });
+
+  it('has a signed sample with a checked and a declined request in the demo', async () => {
+    await resetDemo(DEMO_DEVELOPER);
+    const r = await review.developerReview('demo-photo', DEMO_DEVELOPER, APP);
+    expect(r.signature.signed?.version).toBe(1);
+    expect(r.feedback.map((f) => [f.scope?.verdict ?? null, f.decision?.status ?? null])).toEqual([
+      ['IN_BRIEF', null], ['NEW', 'DECLINED'], ['NEW', null], [null, null],
+    ]);
   });
 });
