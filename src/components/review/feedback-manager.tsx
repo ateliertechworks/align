@@ -46,8 +46,8 @@ function FeedbackItem({ projectId, f, active, locked, photo, onShow }: ItemProps
   const reply = async () => { if (!busy && (await run(() => updateFeedbackAction(projectId, f.id, { response }))).ok) setDraft(null); };
   return (
     <div className={cx('item', active && 'active')} data-testid="feedback">
-      <div className="row sp flex-nowrap"><b>#{f.number} {f.mark ? 'Marked change' : 'General comment'}</b>
-        <div className="row flex-nowrap gap-1.5"><ScopeBadge f={f} /><select className="min-h-8! py-1!" aria-label={`Status of feedback ${f.number}`} value={f.status} disabled={busy || f.acceptance === 'ACCEPTED'}
+      <div className="row sp gap-y-1.5"><b>#{f.number} {f.mark ? 'Marked change' : 'General comment'}</b>
+        <div className="row flex-nowrap gap-1.5 shrink-0 ml-auto"><ScopeBadge f={f} /><select className="min-h-8! py-1!" aria-label={`Status of feedback ${f.number}`} value={f.status} disabled={busy || f.acceptance === 'ACCEPTED'}
           onChange={(e) => { const status = e.target.value; void run(() => updateFeedbackAction(projectId, f.id, { status })); }}>{f.needsDecision ? pendingOnly : options}</select></div>
       </div>
       <div className="sm text-mut break-words">{formatDate(f.createdAt)}{f.mark && ` · Page: ${f.mark.pagePath ? pageName(f.mark.pagePath) : 'client’s own screenshot'}`}</div>

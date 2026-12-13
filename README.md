@@ -27,7 +27,7 @@ npx vercel --prod                               # the real address
 
 The database and the key can also be added on vercel.com: project > Storage > Upstash for Redis, and project > Settings > Environment Variables. Redeploy afterwards.
 
-**Check it:** open `https://YOUR-APP.vercel.app/api/health`. It should say `"storage":"redis"` and `"gemini":true`.
+**Check it:** open `https://YOUR-APP.vercel.app/api/health`. It should say `"storage":"redis"` and `"ai":{"gemini":true,...}`.
 Share the main address (from `--prod`), not a preview address: previews ask visitors for a Vercel login.
 
 | Variable | Needed | What for |
@@ -40,12 +40,21 @@ Share the main address (from `--prod`), not a preview address: previews ask visi
 
 ## Run on your computer
 
+You need **Node.js 22** (20 also works), **npm** and, for page photos, **Google Chrome**.
+
 ```bash
+git clone https://github.com/ateliertechworks/align.git
+cd align
 npm install
-npm run dev
+cp .env.example .env      # optional: add a Gemini key and Redis here; every value may stay empty
+npm run dev               # open http://localhost:3000
 ```
 
-Without Redis variables in `.env`, data is kept in memory and is gone when the app stops. Page photos use the installed Google Chrome.
+Sign in with **Continue as demo developer** or **Continue as demo client** to see eleven sample projects, or create your own account.
+
+Without Redis variables in `.env`, data is kept in memory and is gone when the app stops. Without an AI key, the basic rules analyse requests (English, Tamil and Tanglish). Page photos use the installed Google Chrome.
+
+To run the production build instead: `npm run build && npm start`.
 
 ## How page photos work
 
@@ -180,11 +189,13 @@ TAMIL_REPORT=docs/tamil-accuracy.md npx vitest run tests/accuracy/tamil.test.ts
 
 **Next:** score the AI on the same requests, test with freelancers, have Tamil speakers label real messages, support more languages in the basic rules.
 
-## To be filled in by the team
+## The three improvements named at Round 2
 
-- **The three improvements we named:** _to be added_
-- **User testing** (who, what they tried, what we changed): _to be added_
-- **Contributions** (member, role, what they built): _to be added_
+| Improvement | Delivered | Where |
+| --- | --- | --- |
+| 1. **Scope Guard**: sign the brief, then check every change against it | Client signs a locked, versioned brief; every change request is labelled "In the brief" or "New request" with the matching line; the developer accepts or declines new work with a reason the client sees | [Scope Guard](#scope-guard) |
+| 2. **Before and After Proof**: show that every marked change is really done | New photo of the same page and area beside the original; the client accepts or reopens each change; final approval stays locked until all are accepted | [Before and After Proof](#before-and-after-proof) |
+| 3. **Tamil and Tanglish requests** | Quotes in the client's words, questions in the client's language, English brief; scored on 30 labelled messages | [Tamil and Tanglish requests](#tamil-and-tanglish-requests), [results](docs/tamil-accuracy.md) |
 
 ## Tests
 
